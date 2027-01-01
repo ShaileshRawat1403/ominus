@@ -1,5 +1,17 @@
 # OMINUS  /  O−
 
+## Portable evidence (0.15 alpha)
+
+A generic, optional evidence handoff across product boundaries. An explicit
+consumer challenge pins the issuer public key, audience, exact session
+operation or review observation, and expiration. The authorized owner-side
+issuer rechecks Blood evidence and signs using OpenSSL Ed25519. An
+independent consumer verifies the signature and exact binding, consuming
+the durable challenge once. The Work Details viewer can show the recorded
+consumer verification. This is evidence, not execution or merge authority;
+the native runtime stays dependency-free.
+[Portable evidence quickstart and trust boundaries](portable/README.md).
+
 ## Work Details (0.14 alpha)
 
 A separate optional session workspace correlates real mediated operation

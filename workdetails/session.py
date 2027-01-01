@@ -224,7 +224,7 @@ def project(s,binary=ROOT/"bin/ominus",expected_head=None):
         events.append(projected);rec["events"].append(row["seq"])
     active=[r for r in ops.values() if r["events"]]
     latest=cp[-1]
-    return dict(format="ominus.work-details.v1",session_id=s["id"],title=s["title"],repo_label=pathlib.Path(s["repo"]["path"]).name,branch=s["branch"],baseline=s["baseline"],head=latest["git_head"],created_at=s["created_at"],
+    return dict(format="ominus.work-details.v1",session_digest=s["digest"],session_id=s["id"],title=s["title"],repo_label=pathlib.Path(s["repo"]["path"]).name,branch=s["branch"],baseline=s["baseline"],head=latest["git_head"],created_at=s["created_at"],
         checkpoint_head=latest["checkpoint_hash"],gateway_head=s["gateway_head"],engine_sha256=s["engine_sha256"],external_checkpoint_matched=expected_head is not None,events=events,operations=active,
         checkpoints=[dict(number=c["number"],label=c["label"],observed_at=c["observed_at"],gateway_seq=c["gateway_seq"],gateway_head=c["gateway_head"],checkpoint_hash=c["checkpoint_hash"],git_head=c["git_head"],branches=c["branches"],history=c["history"],review=c["review"]) for c in cp],
         limitations=["Only mediated gateway events in the observed interval. Other agent activity is not captured.","Git revisions and gateway events were observed together, not proven causally related.","Hash chains are locally consistent, not remote attestation; a separately protected checkpoint is required for rollback detection.","Recorded native decisions, review plans and journal structure are rechecked, not external effects. No merge, checkout, or execution authority."])

@@ -25,6 +25,7 @@ function selectedFilter(e){return S.filter==="all"||(S.filter==="authority"&&["d
 function trajectory(){
  heading("SESSION / TRAJECTORY","Work details",D.title+". Follow observed operations and revisions, with exact evidence behind each event.");
  add(main,add(el("div","meta-row"),pill(D.branch.replace("refs/heads/","")),pill(short(D.baseline)+" → "+short(D.head)),pill(D.external_checkpoint_matched?"External anchor matched":"Local chain rechecked", "good")));
+ if(D.peer_verification)add(main,add(el("div","peer-strip"),add(el("div",""),el("b","","Consumer accepted this observation"),el("p","","Recorded Ed25519 verification · "+D.peer_verification.audience+" · inspected source, not execution authority")),btn("View verification","button",()=>show("evidence"))));
  add(main,add(el("div","summary"),metric("OPERATIONS",D.operations.length,"Mediated only"),metric("EVENTS",D.events.length,"After session start"),metric("CHECKPOINTS",D.checkpoints.length,"Git + gateway anchors")));
  add(main,section("Activity trajectory","Recorded order; checkpoint boundaries"));
  const filters=el("div","filters");for(const [v,l] of [["all","All events"],["authority","Authority"],["effects","Effects"]])filters.append(btn(l,"filter"+(S.filter===v?" active":""),()=>{S.filter=v;renderMain()}));main.append(filters);
@@ -70,7 +71,14 @@ function gitView(){
  if(!c.history.commits.length)commits.append(el("p","empty","No commits relative to session base."));main.append(commits);
  main.append(section("Checkpoint evidence"),add(el("div","panel git-card"),kv("Checkpoint SHA-256",c.checkpoint_hash),kv("Gateway chain head at event "+c.gateway_seq,c.gateway_head),kv("Review report digest",r.report_digest),btn("Export review record","button",()=>download("review-checkpoint-"+c.number+".json",JSON.stringify(r,null,2)))));
 }
-function evidenceView(){heading("SESSION / PROVENANCE","Evidence boundary","A locally checked observation for other applications and workflow owners. This is not a signature, merge approval or proof that an external side effect occurred.");
+function evidenceView(){heading("SESSION / PROVENANCE","Evidence boundary","A locally checked observation for other applications and workflow owners. This offline view is not live verification, merge approval or proof that an external side effect occurred.");
+ if(D.peer_verification){
+ const v=D.peer_verification;
+ main.append(section("Recorded consumer verification","Not live validity"),add(el("div","panel git-card"),pill("Signature + expected scope verified","good"),
+ kv("Issuer",v.issuer),kv("Audience",v.audience),kv("Pinned key fingerprint (SHA-256)",v.key_id),kv("Operation / observed state",v.binding.operation_id+" · "+stateLabel(v.binding.state)),kv("Consumed challenge",v.nonce),kv("Verified at",new Date(v.verified_at*1000).toLocaleString()),kv("Observation expires",new Date(v.expires_at*1000).toLocaleString()),kv("Signed envelope digest",v.envelope_digest),
+ el("p","note","The configured consumer accepted this exact observation once. This offline view does not reverify the signature, clock, consumer database or current Git state, and grants no approval."),
+ btn("Download recorded verification","button",()=>download("ominus-accepted-observation.json",JSON.stringify(v,null,2)))));
+ }
  main.append(add(el("div","panel git-card"),kv("Session ID",D.session_id),kv("Native engine SHA-256",D.engine_sha256),kv("Checkpoint chain head",D.checkpoint_head),kv("Gateway chain head",D.gateway_head),kv("External checkpoint",D.external_checkpoint_matched?"Matched caller-supplied head":"Not supplied")));
  main.append(section("What this can prove"),add(el("div","panel git-card"),...D.limitations.map(t=>el("p","note",t))));
  main.append(section("Private evidence projection"),add(el("div","panel git-card"),el("p","note","The full projection includes private source, operation arguments and host route evidence. Share only with an authorized recipient."),btn("Export private projection","button",()=>download("ominus-private-projection-"+short(D.session_id)+".json",JSON.stringify(Object.fromEntries(Object.entries(D).filter(([k])=>k!=="explain")),null,2)))));
