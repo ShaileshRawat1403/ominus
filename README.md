@@ -1,5 +1,15 @@
 # OMINUS  /  O−
 
+## Explain Review (0.12 alpha)
+
+Optional local source review: read exact committed or staged Git changes,
+organize them into a deterministic dependency-layer walkthrough, inspect
+changed definitions and source-anchored findings, and export a snapshot-bound
+evidence receipt. Blood orders observed/declared groups and evaluates required
+check readiness; optional REA static JavaScript analysis is scoped to exact
+Git blobs. The offline review experience reveals precise hunks on demand.
+This is evidence, not merge authority. [Quickstart and limits](review/README.md).
+
 ## Scoped isolation (0.11 alpha)
 
 A narrow, optional Linux x86_64 sealed-compute worker profile extends the

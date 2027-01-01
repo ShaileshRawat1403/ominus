@@ -1,0 +1,151 @@
+namespace ominus.core
+
+// Review projection is a pure, deterministic graph computation. The adapter
+// supplies groups from observed source relationships, not model-generated
+// ordering. The core only orders those declared groups and records cycles.
+// Readiness is a check result, NOT approval or authorization to merge.
+@derive(std.Json, Eq)
+pub struct ReviewGroup {
+    pub id: str,
+    pub dependencies: Vec<str>,
+}
+@derive(std.Json, Eq)
+pub struct ReviewCheck {
+    pub id: str,
+    pub status: str,
+}
+@derive(std.Json, Eq)
+pub struct ReviewInput {
+    pub schema: u64,
+    pub groups: Vec<ReviewGroup>,
+    pub required: Vec<str>,
+    pub checks: Vec<ReviewCheck>,
+}
+@derive(std.Json, Eq)
+pub struct ReviewLayer {
+    pub id: str,
+    pub groups: Vec<str>,
+    pub dependencies: Vec<str>,
+    pub cycle: bool,
+}
+@derive(std.Json, Eq)
+pub struct ReviewPlan {
+    pub ok: bool,
+    pub layers: Vec<ReviewLayer>,
+    pub readiness: str,
+    pub reasons: Vec<str>,
+}
+priv fn review_error(reason: str) -> ReviewPlan {
+    ReviewPlan { ok: false, layers: [], readiness: "incomplete", reasons: [reason.clone()] }
+}
+priv fn review_find(groups: Vec<ReviewGroup>, id: str) -> Option<ReviewGroup> {
+    for g in groups { if g.id == id { return .Some(g.clone()) } }
+    .None
+}
+priv fn reachable(groups: Vec<ReviewGroup>, start: str) -> Vec<str> {
+    let seen: Vec<str> = [start.clone()]
+    let cursor: u64 = 0
+    while cursor < seen.len() {
+        let .Some(g) = review_find(groups, seen[cursor]) else { return seen }
+        for dep in g.dependencies { if !contains(seen,dep) { seen.push(dep.clone()) } }
+        cursor += 1
+    }
+    seen
+}
+pub fn review_plan(r: ReviewInput) -> ReviewPlan {
+    if r.schema != 1 || r.groups.len() > 128 || r.required.len() == 0 || r.required.len() > 64 || r.checks.len() > 128 || bad_list(r.required) {
+        return review_error("invalid_review_input")
+    }
+    let ids: Vec<str> = []
+    let edges: u64 = 0
+    for g in r.groups {
+        if g.id.len() == 0 || g.id.len() > 512 || contains(ids,g.id) || bad_list(g.dependencies) || contains(g.dependencies,g.id) {
+            return review_error("invalid_or_duplicate_group")
+        }
+        edges += g.dependencies.len()
+        if edges > 1024 { return review_error("too_many_review_edges") }
+        ids.push(g.id.clone())
+    }
+    for g in r.groups { for dep in g.dependencies { if !contains(ids,dep) { return review_error("missing_dependency") } } }
+    ids.sort()
+    // Partition by mutual reachability. Each SCC is an explicit inseparable
+    // layer; cyclic groups must not be falsely presented as a DAG order.
+    let reachability: Vec<Vec<str>> = []
+    for id in ids { reachability.push(reachable(r.groups,id)) }
+    let assigned: Vec<str> = []
+    let components: Vec<ReviewLayer> = []
+    for i in 0..ids.len() {
+        let id = ids[i].clone()
+        if contains(assigned,id) { continue }
+        let reach = reachability[i].clone()
+        let members: Vec<str> = []
+        for j in 0..ids.len() {
+            let other = ids[j].clone()
+            if contains(assigned,other) || !contains(reach,other) { continue }
+            if contains(reachability[j],id) { members.push(other.clone()); assigned.push(other.clone()) }
+        }
+        components.push(ReviewLayer { id: id.clone(), groups: members.clone(), dependencies: [], cycle: members.len() > 1 })
+    }
+    for i in 0..components.len() {
+        let deps: Vec<str> = []
+        for member in components[i].groups {
+            let .Some(g) = review_find(r.groups,member) else { return review_error("missing_group") }
+            for dep in g.dependencies {
+                for other in components {
+                    if other.id != components[i].id && contains(other.groups,dep) && !contains(deps,other.id) { deps.push(other.id.clone()) }
+                }
+            }
+        }
+        deps.sort()
+        components[i].dependencies = deps
+    }
+    // Stable topological order, independent of input ordering.
+    let ordered: Vec<ReviewLayer> = []
+    let done: Vec<str> = []
+    while ordered.len() < components.len() {
+        let picked: Option<ReviewLayer> = .None
+        for c in components {
+            if contains(done,c.id) { continue }
+            let ready = true
+            for dep in c.dependencies { if !contains(done,dep) { ready = false; break } }
+            if ready { picked = .Some(c.clone()); break }
+        }
+        let .Some(c) = picked else { return review_error("component_order_failed") }
+        ordered.push(c.clone())
+        done.push(c.id.clone())
+    }
+    let seen_checks: Vec<str> = []
+    for check in r.checks {
+        if check.id.len() == 0 || contains(seen_checks,check.id) || (check.status != "pass" && check.status != "fail" && check.status != "unknown") {
+            return review_error("invalid_or_duplicate_check")
+        }
+        seen_checks.push(check.id.clone())
+    }
+    let failed: Vec<str> = []
+    let missing: Vec<str> = []
+    for id in r.required {
+        let found = false
+        for c in r.checks {
+            if c.id == id {
+                found = true
+                if c.status == "fail" { failed.push(id.clone()) }
+                if c.status == "unknown" { missing.push(id.clone()) }
+                break
+            }
+        }
+        if !found { missing.push(id.clone()) }
+    }
+    failed.sort()
+    missing.sort()
+    let status = if failed.len() > 0 { "blocked" } else if missing.len() > 0 { "incomplete" } else { "ready_for_review" }
+    let reasons: Vec<str> = []
+    for n in failed { reasons.push("failed:${n}") }
+    for n in missing { reasons.push("unknown:${n}") }
+    ReviewPlan { ok: true, layers: ordered, readiness: status, reasons }
+}
+pub fn review_once() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let line = std.sys.Stdio.read_all_bytes(1048576)?.to_str()?
+    let input = std.json.decode<ReviewInput>(line)?
+    std.sys.Stdio.write_out("${std.json.encode(review_plan(input))}\n")?
+    0u8
+}

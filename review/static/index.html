@@ -1,0 +1,22 @@
+<!doctype html><html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OMINUS Explain Review</title><style>/*OMINUS_CSS*/</style></head>
+<body>
+<div class="app">
+  <aside class="rail" id="rail" aria-label="Review navigation">
+    <div class="brand"><span class="brandmark">O−</span><span>OMINUS<small>EXPLAIN REVIEW</small></span></div>
+    <div class="repo" id="repo-meta"></div>
+    <div class="rail-label">REVIEW</div>
+    <nav id="review-nav"></nav>
+    <div class="rail-label layers-label">CHANGE LAYERS <span id="layer-count"></span></div>
+    <nav id="layer-nav"></nav>
+    <div class="rail-foot"><i class="status-dot"></i><span>Read-only snapshot<small>No live merge authority</small></span></div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar"><div class="bread"><button class="menu-button" id="menu-btn" aria-label="Toggle review navigation" aria-controls="rail" aria-expanded="false">☰</button><span>Review</span><span class="slash">/</span><span id="crumb">Overview</span></div><div class="top-actions"><button id="search-toggle" class="subtle" aria-label="Search files">⌕ <span>Find file</span><kbd>⌘ K</kbd></button><button id="export-btn" class="button">Export receipt</button></div></header>
+    <div id="search-box" hidden><label for="search-input">Find a changed file or symbol</label><input id="search-input" autocomplete="off" placeholder="Search by file or symbol…"><div id="search-results"></div></div>
+    <main id="main" tabindex="-1"></main>
+    <footer class="footer" id="footer"></footer>
+  </div>
+</div>
+<script type="application/json" id="review-data">/*OMINUS_DATA*/</script><script>/*OMINUS_JS*/</script>
+</body></html>

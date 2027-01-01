@@ -1,0 +1,36 @@
+namespace ominus.core
+
+test "review order follows dependency rather than file order" {
+    let r = ReviewInput { schema: 1, groups: [
+        ReviewGroup { id: "aaa-consumer", dependencies: ["zzz-foundation"] },
+        ReviewGroup { id: "zzz-foundation", dependencies: [] },
+    ], required: ["capture"], checks: [ReviewCheck { id: "capture", status: "pass" }] }
+    let p = review_plan(r)
+    assert p.ok && p.readiness == "ready_for_review"
+    assert p.layers[0].id == "zzz-foundation" && p.layers[1].dependencies == ["zzz-foundation"]
+    r.groups = [r.groups[1].clone(),r.groups[0].clone()]
+    assert review_plan(r) == p
+}
+test "cycles are explicitly grouped and precede consumers" {
+    let r = ReviewInput { schema: 1, groups: [
+        ReviewGroup { id: "b", dependencies: ["c"] },
+        ReviewGroup { id: "a", dependencies: ["b"] },
+        ReviewGroup { id: "c", dependencies: ["b"] },
+    ], required: ["capture"], checks: [] }
+    let p = review_plan(r)
+    assert p.ok && p.readiness == "incomplete"
+    assert p.layers.len() == 2 && p.layers[0].cycle
+    assert p.layers[0].groups == ["b","c"] && p.layers[1].dependencies == ["b"]
+}
+test "review missing required check or failed check never ready" {
+    let r = ReviewInput { schema: 1, groups: [], required: ["capture","syntax"], checks: [ReviewCheck { id: "capture", status: "pass" }] }
+    assert review_plan(r).readiness == "incomplete"
+    r.checks.push(ReviewCheck { id: "syntax", status: "fail" })
+    assert review_plan(r).readiness == "blocked"
+    r.checks.push(ReviewCheck { id: "syntax", status: "pass" })
+    assert !review_plan(r).ok
+}
+test "review cannot invent missing dependency" {
+    let r = ReviewInput { schema: 1, groups: [ReviewGroup { id: "x", dependencies: ["absent"] }], required: ["capture"], checks: [] }
+    assert !review_plan(r).ok
+}

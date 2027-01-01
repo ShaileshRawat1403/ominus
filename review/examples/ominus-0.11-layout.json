@@ -1,0 +1,33 @@
+{
+  "format": "ominus.review-layout.v1",
+  "groups": [
+    {
+      "id": "boundary",
+      "title": "Establish the protected execution boundary",
+      "description": "Introduce the Rust broker's per-packet sender identity checks and the sealed worker's Linux syscall restrictions. Build the two native components together.",
+      "paths": ["isolation/broker.rs", "isolation/seal.rs", "isolation/build.sh"],
+      "depends_on": []
+    },
+    {
+      "id": "integration",
+      "title": "Connect independent callers to the boundary",
+      "description": "The trusted launcher loads a worker before sealing; an MCP workload and an ordinary application use the already-open channel without direct access to owner state.",
+      "paths": ["isolation/sealed_entry.py", "isolation/launch.py", "isolation/mcp_workload.py", "isolation/application_workload.py"],
+      "depends_on": ["boundary"]
+    },
+    {
+      "id": "verification",
+      "title": "Verify refusals and external settlement",
+      "description": "Exercise wrong-PID rejection, direct-resource probes and lost-acknowledgement recovery. Render the collected trace separately from the kernel decision.",
+      "paths": ["isolation/test_isolation.py", "isolation/count_host.py", "isolation/run_demo.py", "isolation/report.py", "evidence/isolation-0.11.md"],
+      "depends_on": ["integration"]
+    },
+    {
+      "id": "usage",
+      "title": "Document the scope and adoption path",
+      "description": "Explain the required Linux profile, owner-controlled launch, limitations and how applications can use the narrow interface.",
+      "paths": ["README.md", "isolation/README.md"],
+      "depends_on": ["verification"]
+    }
+  ]
+}
