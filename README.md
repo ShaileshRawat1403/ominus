@@ -1,5 +1,16 @@
 # OMINUS  /  O−
 
+## OMINUS Console (0.16 alpha)
+
+The unified, session-first inspection workspace: real recorded activity,
+checkpoint replay scrubber, operation ledger, Explain source review,
+control decisions and portable-evidence inspector in one application.
+Multiple explicitly selected session/review sources, keyboard search,
+light/dark themes, desktop/mobile responsive interaction, self-contained
+HTML export and optional owner-local read-only loopback server. This is
+the primary inspection UI; the existing runtime and workflow editor remain
+separate optional components. [Console quickstart](console/README.md).
+
 ## Portable evidence (0.15 alpha)
 
 A generic, optional evidence handoff across product boundaries. An explicit
