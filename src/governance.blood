@@ -1,0 +1,82 @@
+namespace ominus.core
+
+// Pure decision kernel. The trusted boundary supplies the exact request and
+// policy digests, principal, clock, and owner approval. Clients supply none
+// of those authority-bearing inputs. The static composition/contract check
+// applies equally to dynamic single-operation calls.
+@derive(std.Json, Eq)
+pub struct GateRule {
+    pub principal: str,
+    pub service: str,
+    pub verb: str,
+    pub effect: str,
+    pub mode: str,
+}
+@derive(std.Json, Eq)
+pub struct GateApproval {
+    pub principal: str,
+    pub request_digest: str,
+    pub policy_digest: str,
+    pub expires: u64,
+}
+@derive(std.Json, Eq)
+pub struct GateInput {
+    pub schema: u64,
+    pub principal: str,
+    pub request_digest: str,
+    pub policy_digest: str,
+    pub now: u64,
+    pub workflow: Workflow,
+    pub rules: Vec<GateRule>,
+    pub approval: Option<GateApproval>,
+}
+@derive(std.Json, Eq)
+pub struct GateDecision {
+    pub status: str,
+    pub reason: str,
+    pub request: Option<WorkEffect>,
+}
+priv fn gate_result(status: str, reason: str) -> GateDecision {
+    GateDecision { status: status.clone(), reason: reason.clone(), request: .None }
+}
+pub fn gate(g: GateInput) -> GateDecision {
+    if g.schema != 1 || g.principal.len() == 0 || g.principal.len() > 128 ||
+       g.request_digest.len() != 64 || g.policy_digest.len() != 64 ||
+       g.workflow.tasks.len() != 1 || g.workflow.contracts.is_none() ||
+       g.rules.len() > 256 {
+        return gate_result("denied","invalid_gate_input")
+    }
+    let task = g.workflow.tasks[0].clone()
+    if task.caller != g.principal || task.bindings.is_some() || task.after.len() != 0 {
+        return gate_result("denied","invalid_dynamic_operation")
+    }
+    let p = work_plan(g.workflow)
+    if !p.ok { return gate_result("denied",p.error.code) }
+    let matching: Vec<GateRule> = []
+    for r in g.rules {
+        if r.mode != "allow" && r.mode != "deny" && r.mode != "approval" {
+            return gate_result("denied","invalid_policy_mode")
+        }
+        if r.principal == g.principal && r.service == task.service && r.verb == task.verb && r.effect == task.effect {
+            matching.push(r.clone())
+        }
+    }
+    // Ambiguous policies fail closed instead of depending on rule order.
+    if matching.len() != 1 { return gate_result("denied","missing_or_ambiguous_rule") }
+    let r = matching[0].clone()
+    if r.mode == "deny" { return gate_result("denied","explicit_deny") }
+    if r.mode == "approval" {
+        let .Some(a) = g.approval else { return gate_result("approval_required","owner_approval_required") }
+        if a.principal != g.principal || a.request_digest != g.request_digest ||
+           a.policy_digest != g.policy_digest || a.expires <= g.now {
+            return gate_result("approval_required","stale_or_mismatched_approval")
+        }
+    }
+    GateDecision { status: "admitted", reason: if r.mode == "allow" { "explicit_allow" } else { "bound_owner_approval" }, request: .Some(p.requests[0].clone()) }
+}
+pub fn gate_once() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let line = std.sys.Stdio.read_all_bytes(1048576)?.to_str()?
+    let input = std.json.decode<GateInput>(line)?
+    std.sys.Stdio.write_out("${std.json.encode(gate(input))}\n")?
+    0u8
+}

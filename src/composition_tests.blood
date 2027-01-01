@@ -1,0 +1,54 @@
+namespace ominus.core
+
+priv fn test_plugin(id: str, provides: Vec<str>, dependencies: Vec<str>, effects: Vec<str>, ceiling: Vec<str>) -> Plugin {
+    Plugin { id: id.clone(), revision: "1", provides: provides.clone(), dependencies: dependencies.clone(), effects: effects.clone(), ceiling: ceiling.clone() }
+}
+priv fn test_graph() -> Manifest {
+    Manifest { schema: 1, grants: ["disk"], plugins: [
+        test_plugin("caller", [], ["bridge@1"], [], ["disk"]),
+        test_plugin("store", ["store@1"], [], ["disk"], ["disk"]),
+        test_plugin("bridge", ["bridge@1"], ["store@1"], [], ["disk"]),
+        test_plugin("observer", [], [], [], []),
+    ] }
+}
+test "empty profile is a valid zero-plugin composition" {
+    let m = Manifest { schema: 1, grants: [], plugins: [] }
+    assert compose(m).ok
+    assert compose(m).nodes.is_empty()
+}
+test "transitive authority witness crosses two dependencies" {
+    let m = test_graph()
+    m.plugins[0].ceiling = []
+    let p = compose(m)
+    assert !p.ok
+    assert p.errors[0].code == "authority_escape"
+    assert p.errors[0].path == ["caller","bridge","store"]
+}
+test "provider replacement restarts transitive consumers, not observer" {
+    let old = test_graph()
+    let new = old.clone()
+    new.plugins[1].revision = "2"
+    let c = reconcile(old,new)
+    assert c.ok
+    assert c.stop == ["caller","bridge","store"]
+    assert c.start == ["store","bridge","caller"]
+    assert c.keep == ["observer"]
+}
+test "overlay cannot restore a removed grant" {
+    let base = Manifest { schema: 1, grants: ["disk"], plugins: [] }
+    let p = Profile { base, overlays: [
+        Overlay { name: "offline", remove: [], upsert: [], restrict: .Some([]) },
+        Overlay { name: "widen", remove: [], upsert: [], restrict: .Some(["disk"]) },
+    ] }
+    let a = assemble(p)
+    assert !a.ok
+    assert a.plan.errors[0].code == "grant_expansion"
+}
+test "failed composition produces no lifecycle plan" {
+    let old = test_graph()
+    let new = old.clone()
+    new.plugins[0].ceiling = []
+    let plan = reconcile(old,new)
+    assert !plan.ok
+    assert plan.start.is_empty() && plan.stop.is_empty()
+}

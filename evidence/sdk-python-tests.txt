@@ -1,0 +1,1 @@
+Python SDK PASS: native planning/compatibility, registry exactness, real DB failure and explicit recovery, no duplicate effects.

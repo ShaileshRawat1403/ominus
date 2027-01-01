@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "id": "python-example",
+  "ok": true,
+  "plan": {
+    "ok": true,
+    "nodes": [
+      {
+        "id": "store",
+        "authority": [
+          {
+            "effect": "disk",
+            "path": [
+              "store"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "consumer",
+        "authority": [
+          {
+            "effect": "disk",
+            "path": [
+              "consumer",
+              "store"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "telemetry",
+        "authority": []
+      }
+    ],
+    "bindings": [
+      {
+        "consumer": "consumer",
+        "service": "storage@1",
+        "provider": "store"
+      }
+    ],
+    "errors": []
+  },
+  "change": null,
+  "error": ""
+}

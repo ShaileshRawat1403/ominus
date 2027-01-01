@@ -1,0 +1,1 @@
+Map/snapshot browser PASS: branch/join, native cycle refusal, 4-effect lost-ack recovery, drift, digest-verified export, historical fork, validated portable import/export without effects.

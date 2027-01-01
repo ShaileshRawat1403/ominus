@@ -1,0 +1,357 @@
+namespace ominus.core
+
+// Product-agnostic operations: the client declares dependencies and a named
+// service/effect, never executable host commands. Schema 2 adds typed dataflow.
+@derive(std.Json, Eq)
+pub struct InputBinding {
+    pub input: str,
+    pub task: str,
+    pub output: str,
+}
+@derive(std.Json, Eq)
+pub struct WorkTask {
+    pub id: str,
+    pub caller: str,
+    pub service: str,
+    pub effect: str,
+    pub verb: str,
+    pub payload: str,
+    pub after: Vec<str>,
+    pub bindings: Option<Vec<InputBinding>> = .None,
+}
+@derive(std.Json, Eq)
+pub struct Workflow {
+    pub schema: u64,
+    pub run_id: str,
+    pub profile: Manifest,
+    pub tasks: Vec<WorkTask>,
+    pub contracts: Option<MethodContracts> = .None,
+}
+@derive(std.Json, Eq)
+pub struct WorkEffect {
+    pub run_id: str,
+    pub ticket: u64,
+    pub task: str,
+    pub caller: str,
+    pub provider: str,
+    pub revision: str,
+    pub service: str,
+    pub effect: str,
+    pub verb: str,
+    pub payload: str,
+    pub contract_id: Option<str> = .None,
+}
+@derive(std.Json, Eq)
+pub struct WorkPlan {
+    pub ok: bool,
+    pub requests: Vec<WorkEffect>,
+    pub error: Diagnostic,
+    // Template payloads for these operations must never be dispatched.
+    pub deferred_tasks: Vec<str> = [],
+}
+priv fn work_error(code: str, subject: str, detail: str) -> WorkPlan {
+    WorkPlan { ok: false, requests: [], error: diag(code,subject,detail,[]) }
+}
+priv fn find_task(w: Workflow, id: str) -> Option<WorkTask> {
+    for t in w.tasks { if t.id == id { return .Some(t.clone()) } }
+    .None
+}
+priv fn find_service(m: Manifest, service: str) -> Option<Plugin> {
+    for p in m.plugins { if contains(p.provides,service) { return .Some(p.clone()) } }
+    .None
+}
+pub fn work_plan(w: Workflow) -> WorkPlan {
+    if (w.schema != 1 && w.schema != 2) || w.run_id.len() == 0 || w.run_id.len() > 128 || w.tasks.len() > 64 {
+        return work_error("invalid_workflow","","bounded workflow schema 1 or 2 required")
+    }
+    let p = compose(w.profile)
+    if !p.ok { return WorkPlan { ok: false, requests: [], error: p.errors[0].clone() } }
+    if w.contracts is .Some(c) && !valid_contracts(c) { return work_error("invalid_method_contracts","","contract catalog invalid") }
+    let ids: Vec<str> = []
+    for t in w.tasks {
+        if t.id.len() == 0 || t.id.len() > 128 || contains(ids,t.id) || bad_list(t.after) ||
+           t.verb.len() == 0 || t.verb.len() > 128 || t.payload.len() > 4096 ||
+           t.effect.len() == 0 || t.effect.len() > 128 {
+            return work_error("invalid_task",t.id,"duplicate or invalid operation")
+        }
+        ids.push(t.id.clone())
+        let .Some(caller) = find_plugin(w.profile,t.caller) else {
+            return work_error("unknown_caller",t.id,t.caller)
+        }
+        if !contains(caller.dependencies,t.service) && !contains(caller.provides,t.service) {
+            return work_error("unbound_service",t.id,t.service)
+        }
+        let .Some(provider) = find_service(w.profile,t.service) else {
+            return work_error("unknown_service",t.id,t.service)
+        }
+        if !contains(caller.ceiling,t.effect) || !contains(provider.effects,t.effect) {
+            return work_error("undeclared_effect",t.id,t.effect)
+        }
+        if t.bindings.is_some() && (w.schema != 2 || w.contracts.is_none()) {
+            return work_error("bindings_require_typed_v2",t.id,"input bindings require workflow schema 2 and contracts")
+        }
+        if w.contracts is .Some(c) {
+            let .Some(method) = method_for(c,t.service,t.verb) else {
+                return work_error("unregistered_method",t.id,t.verb)
+            }
+            if method.effect != t.effect { return work_error("method_effect_mismatch",t.id,t.effect) }
+            if t.bindings is .Some(bindings) {
+                if !valid_bindings(w,t,method,c,bindings) { return work_error("invalid_input_binding",t.id,"binding requires a direct dependency, required compatible output, unique target, and valid literal inputs") }
+            } else if !validate_json(method.input,t.payload) { return work_error("invalid_method_input",t.id,t.verb) }
+        }
+        for dep in t.after {
+            if find_task(w,dep).is_none() { return work_error("missing_task_dependency",t.id,dep) }
+        }
+    }
+    ids.sort()
+    let done: Vec<str> = []
+    let requests: Vec<WorkEffect> = []
+    while done.len() < ids.len() {
+        let selected: Option<WorkTask> = .None
+        for id in ids {
+            if contains(done,id) { continue }
+            let .Some(t) = find_task(w,id) else { return work_error("internal",id,"missing task") }
+            let ready = true
+            for dep in t.after { if !contains(done,dep) { ready = false; break } }
+            if ready { selected = .Some(t); break }
+        }
+        let .Some(t) = selected else { return work_error("task_cycle","","no remaining ready task") }
+        let .Some(provider) = find_service(w.profile,t.service) else {
+            return work_error("internal",t.id,"missing provider")
+        }
+        requests.push(WorkEffect {
+            run_id: w.run_id.clone(), ticket: done.len()+1, task: t.id.clone(),
+            caller: t.caller.clone(), provider: provider.id.clone(), revision: provider.revision.clone(),
+            service: t.service.clone(), effect: t.effect.clone(), verb: t.verb.clone(), payload: t.payload.clone(),
+            contract_id: if w.contracts is .Some(c) { .Some(c.id.clone()) } else { .None },
+        })
+        done.push(t.id.clone())
+    }
+    let deferred: Vec<str> = []
+    for t in w.tasks { if t.bindings.is_some() { deferred.push(t.id.clone()) } }
+    deferred.sort()
+    WorkPlan { ok: true, requests, error: diag("","","",[]), deferred_tasks: deferred }
+}
+
+@derive(std.Json, Eq)
+pub struct WorkSettlement {
+    pub run_id: str,
+    pub ticket: u64,
+    pub outcome: str,
+    pub observed: str,
+}
+@derive(std.Json, Eq)
+pub struct WorkRecord {
+    pub kind: str,
+    pub request: WorkEffect,
+    pub settlement: Option<WorkSettlement>,
+}
+@derive(std.Json, Eq)
+pub struct WorkJournal {
+    pub schema: u64,
+    pub workflow: Workflow,
+    pub records: Vec<WorkRecord>,
+}
+@derive(std.Json, Eq)
+pub struct WorkReport {
+    pub status: str,
+    pub completed: u64,
+    pub pending: Option<WorkEffect>,
+    pub next: Option<WorkEffect>,
+    pub detail: str,
+}
+priv fn report(status: str, completed: u64, pending: Option<WorkEffect>, next: Option<WorkEffect>, detail: str) -> WorkReport {
+    WorkReport { status: status.clone(), completed, pending: pending.clone(), next: next.clone(), detail: detail.clone() }
+}
+priv fn invalid(detail: str) -> WorkReport {
+    report("invalid_journal",0,.None,.None,detail)
+}
+priv fn exact(req: WorkEffect, s: WorkSettlement) -> bool {
+    s.run_id == req.run_id && s.ticket == req.ticket && s.observed.len() <= 4096
+}
+priv fn valid_output(w: Workflow, req: WorkEffect, s: WorkSettlement) -> bool {
+    if s.outcome != "ok" { return true }
+    let .Some(c) = w.contracts else { return true }
+    let .Some(m) = method_for(c,req.service,req.verb) else { return false }
+    validate_json(m.output,s.observed)
+}
+pub fn inspect_work(j: WorkJournal) -> WorkReport {
+    if j.schema != 1 || j.records.len() > 192 { return invalid("unsupported journal or too many records") }
+    let plan = work_plan(j.workflow)
+    if !plan.ok { return invalid("workflow does not pass preflight") }
+    let cursor: u64 = 0
+    let pending: Option<WorkEffect> = .None
+    let uncertain = false
+    let failure = false
+    let outputs: Vec<WorkSettlement> = []
+    for r in j.records {
+        if cursor >= plan.requests.len() || failure { return invalid("record after terminal outcome") }
+        let .Some(expected) = resolve_input(j.workflow,plan.requests[cursor],outputs,plan) else {
+            return invalid("operation cannot resolve typed inputs")
+        }
+        if r.request != expected { return invalid("request does not match deterministic plan") }
+        if r.kind == "intent" {
+            if pending.is_some() || r.settlement.is_some() { return invalid("duplicate or malformed intent") }
+            pending = .Some(expected.clone())
+            uncertain = false
+            continue
+        }
+        if pending.is_none() { return invalid("settlement without intent") }
+        let .Some(s) = r.settlement else { return invalid("missing settlement") }
+        if !exact(expected,s) { return invalid("settlement identity mismatch") }
+        if !valid_output(j.workflow,expected,s) { return invalid("successful settlement violates method output contract") }
+        if r.kind == "settled" {
+            if uncertain { return invalid("second ordinary settlement") }
+            if s.outcome == "unknown" { uncertain = true; continue }
+        } else if r.kind != "reconciled" || s.outcome == "unknown" {
+            return invalid("invalid record kind or reconciliation")
+        }
+        if s.outcome == "ok" {
+            outputs.push(s.clone())
+            cursor += 1
+        } else if s.outcome == "failed_unchanged" {
+            failure = true
+        } else { return invalid("invalid settlement outcome") }
+        pending = .None
+        uncertain = false
+    }
+    if pending.is_some() { return report("needs_reconciliation",cursor,pending,.None,"intent exists without a definitive settlement") }
+    if failure { return report("failed",cursor,.None,.None,"host confirmed failure without effect") }
+    if cursor == plan.requests.len() { return report("committed",cursor,.None,.None,"all operations settled") }
+    let .Some(next) = resolve_input(j.workflow,plan.requests[cursor],outputs,plan) else {
+        return report("blocked_input",cursor,.None,.None,"verified input exceeds bounded payload or cannot resolve")
+    }
+    report("ready",cursor,.None,.Some(next),"next operation is eligible")
+}
+
+pub service WorkHost {
+    fn perform(request: WorkEffect) -> WorkSettlement fails { std.sys.IoError, std.Malformed, std.json.Bad }
+}
+pub service WorkStore {
+    fn save(journal: WorkJournal) fails { std.sys.IoError }
+}
+
+pub layer WorkStore.DurableFile(path: str): WorkStore needs { std.sys.Fs } {
+    fn save(journal: WorkJournal) fails { std.sys.IoError } {
+        // Stable durable sibling-temp write + file flush + atomic rename + parent directory flush.
+        std.sys.Fs.write_durable(path,std.json.encode(journal),.Stable)?
+    }
+}
+priv fn unknown(request: WorkEffect, reason: str) -> WorkSettlement {
+    WorkSettlement { run_id: request.run_id.clone(), ticket: request.ticket, outcome: "unknown", observed: reason.clone() }
+}
+@derive(std.Json, Eq)
+pub struct WorkFrame {
+    pub kind: str,
+    pub request: Option<WorkEffect>,
+    pub report: Option<WorkReport>,
+}
+pub layer WorkHost.Stdio: WorkHost needs { std.sys.Stdio } {
+    fn perform(request: WorkEffect) -> WorkSettlement fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+        let frame = WorkFrame { kind: "effect", request: .Some(request.clone()), report: .None }
+        std.sys.Stdio.write_out("${std.json.encode(frame)}\n")?
+        let buf = std.bytes.Bytes.new()
+        while buf.len() <= 32768 {
+            let n = std.sys.Stdio.read_in(mut buf)?
+            if n == 0 || buf.len() > 32768 { return unknown(request,"closed or oversized host settlement") }
+            let end = buf.view_of().find_byte(0,buf.len(),'\n')
+            if end == buf.len() { continue }
+            if end+1 != buf.len() { return unknown(request,"unexpected additional host frame") }
+            let s = try { std.json.decode<WorkSettlement>(buf.to_str_range(0,end)?)? } catch {
+                std.Malformed { .. } => { return unknown(request,"malformed host response") },
+                std.json.Bad { .. } => { return unknown(request,"malformed host response") },
+            }
+            if !exact(request,s) { return unknown(request,"host identity or observation mismatch") }
+            if s.outcome != "ok" && s.outcome != "failed_unchanged" && s.outcome != "unknown" {
+                return unknown(request,"invalid outcome")
+            }
+            return s
+        }
+        unknown(request,"host frame exceeded limit")
+    }
+}
+
+pub fn drive_work(journal: WorkJournal) -> WorkReport needs { WorkStore, WorkHost } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let j = journal.clone()
+    while true {
+        let r = inspect_work(j)
+        if r.status != "ready" { return r }
+        let .Some(request) = r.next else { return invalid("missing next request") }
+        j.records.push(WorkRecord { kind: "intent", request: request.clone(), settlement: .None })
+        WorkStore.save(j)? // no external effect can precede a durable intent
+        let s = WorkHost.perform(request)?
+        let observation = if exact(request,s) && (s.outcome == "ok" || s.outcome == "failed_unchanged" || s.outcome == "unknown") {
+            if valid_output(j.workflow,request,s) { s }
+            else { unknown(request,"host reported success but output violates method contract") }
+        } else { unknown(request,"host identity or outcome invalid") }
+        j.records.push(WorkRecord { kind: "settled", request: request.clone(), settlement: .Some(observation) })
+        WorkStore.save(j)? // no next dispatch until settlement is durable
+    }
+    invalid("internal")
+}
+
+pub fn resolve_work(journal: WorkJournal, settlement: WorkSettlement) -> Option<WorkJournal> {
+    let state = inspect_work(journal)
+    if state.status != "needs_reconciliation" { return .None }
+    let .Some(request) = state.pending else { return .None }
+    if !valid_output(journal.workflow,request,settlement) || !exact(request,settlement) || (settlement.outcome != "ok" && settlement.outcome != "failed_unchanged") || settlement.observed.len() == 0 {
+        return .None
+    }
+    let j = journal.clone()
+    j.records.push(WorkRecord { kind: "reconciled", request, settlement: .Some(settlement.clone()) })
+    if inspect_work(j).status == "invalid_journal" { return .None }
+    .Some(j)
+}
+
+priv fn read_journal(path: str) -> WorkJournal needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    std.json.decode<WorkJournal>(std.sys.Fs.read_regular_bounded_nofollow(path,8388608)?.to_str()?)?
+}
+pub fn work_cli(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    if args.len() == 2 && args[0] == "work-plan" {
+        let w = std.json.decode<Workflow>(std.sys.Fs.read_regular_bounded_nofollow(args[1],1048576)?.to_str()?)?
+        let p = work_plan(w)
+        std.sys.Stdio.write_out("${std.json.encode(p)}\n")?
+        return if p.ok { 0u8 } else { 1u8 }
+    }
+    if args.len() == 2 && args[0] == "work-inspect" {
+        let r = inspect_work(read_journal(args[1])?)
+        std.sys.Stdio.write_out("${std.json.encode(r)}\n")?
+        return if r.status == "invalid_journal" { 1u8 } else { 0u8 }
+    }
+    if args.len() == 3 && args[0] == "work-start" {
+        let w = std.json.decode<Workflow>(std.sys.Fs.read_regular_bounded_nofollow(args[1],1048576)?.to_str()?)?
+        let p = work_plan(w)
+        if !p.ok { std.sys.Stdio.write_out("${std.json.encode(p)}\n")?; return 1 }
+        let lock = std.sys.Fs.lock_path(args[2])?
+        defer std.sys.Fs.Lock.release(move lock)
+        if std.sys.Fs.exists(args[2])? { std.sys.Stdio.eprintln("journal already exists; use work-resume or a new path"); return 1 }
+        let journal = WorkJournal { schema: 1, workflow: w, records: [] }
+        provide { WorkStore.DurableFile(args[2]), WorkHost.Stdio } {
+            WorkStore.save(journal)?
+            let r = drive_work(journal)?
+            std.sys.Stdio.write_out("${std.json.encode(WorkFrame { kind: "terminal", request: .None, report: .Some(r.clone()) })}\n")?
+            return if r.status == "committed" { 0u8 } else { 1u8 }
+        }
+    }
+    if args.len() == 2 && args[0] == "work-resume" {
+        let lock = std.sys.Fs.lock_path(args[1])?
+        defer std.sys.Fs.Lock.release(move lock)
+        let journal = read_journal(args[1])?
+        provide { WorkStore.DurableFile(args[1]), WorkHost.Stdio } {
+            let r = drive_work(journal)?
+            std.sys.Stdio.write_out("${std.json.encode(WorkFrame { kind: "terminal", request: .None, report: .Some(r.clone()) })}\n")?
+            return if r.status == "committed" { 0u8 } else { 1u8 }
+        }
+    }
+    if args.len() == 3 && args[0] == "work-resolve" {
+        let lock = std.sys.Fs.lock_path(args[1])?
+        defer std.sys.Fs.Lock.release(move lock)
+        let journal = read_journal(args[1])?
+        let s = std.json.decode<WorkSettlement>(std.sys.Fs.read_regular_bounded_nofollow(args[2],32768)?.to_str()?)?
+        let .Some(j) = resolve_work(journal,s) else { std.sys.Stdio.eprintln("no matching unresolved intent or invalid attestation"); return 1 }
+        provide { WorkStore.DurableFile(args[1]) } { WorkStore.save(j)? }
+        std.sys.Stdio.write_out("${std.json.encode(inspect_work(j))}\n")?
+        return 0
+    }
+    2u8
+}

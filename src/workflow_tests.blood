@@ -1,0 +1,63 @@
+namespace ominus.core
+
+priv fn example_work() -> Workflow {
+    Workflow { schema: 1, run_id: "unit-run", profile: Manifest {
+        schema: 1, grants: ["record"], plugins: [
+            Plugin { id: "client", revision: "1", provides: [], dependencies: ["service@1"], effects: [], ceiling: ["record"] },
+            Plugin { id: "host", revision: "4", provides: ["service@1"], dependencies: [], effects: ["record"], ceiling: ["record"] },
+        ],
+    }, tasks: [
+        WorkTask { id: "second", caller: "client", service: "service@1", effect: "record", verb: "put", payload: "b", after: ["first"] },
+        WorkTask { id: "first", caller: "client", service: "service@1", effect: "record", verb: "put", payload: "a", after: [] },
+    ] }
+}
+test "workflow plan is independent of declaration order" {
+    let p = work_plan(example_work())
+    assert p.ok
+    assert p.requests[0].task == "first" && p.requests[1].task == "second"
+    assert p.requests[0].provider == "host" && p.requests[0].revision == "4"
+}
+test "unmediated or undeclared effect never reaches plan" {
+    let w = example_work()
+    w.tasks[0].effect = "ungranted"
+    assert !work_plan(w).ok
+}
+test "intent without settlement is never ready" {
+    let w = example_work()
+    let p = work_plan(w)
+    let req = p.requests[0]
+    let j = WorkJournal { schema: 1, workflow: w, records: [
+        WorkRecord { kind: "intent", request: req.clone(), settlement: .None },
+    ] }
+    let state = inspect_work(j)
+    assert state.status == "needs_reconciliation" && state.next.is_none()
+    let bad = WorkSettlement { run_id: "different", ticket: 1, outcome: "ok", observed: "wrong run" }
+    assert resolve_work(j,bad).is_none()
+    let ok = WorkSettlement { run_id: "unit-run", ticket: 1, outcome: "ok", observed: "operator confirmed" }
+    let .Some(next) = resolve_work(j,ok) else { assert false; return }
+    let after = inspect_work(next)
+    assert after.status == "ready" && after.completed == 1
+    assert resolve_work(next,ok).is_none()
+}
+test "a record with no prior durable intent is invalid" {
+    let w = example_work()
+    let p = work_plan(w)
+    let req = p.requests[0]
+    let ack = WorkSettlement { run_id: "unit-run", ticket: 1, outcome: "ok", observed: "forged without intent" }
+    let j = WorkJournal { schema: 1, workflow: w, records: [
+        WorkRecord { kind: "settled", request: req.clone(), settlement: .Some(ack) },
+    ] }
+    assert inspect_work(j).status == "invalid_journal"
+}
+test "unknown settlement cannot be replaced by ordinary acknowledgement" {
+    let w = example_work()
+    let req = work_plan(w).requests[0]
+    let s = WorkSettlement { run_id: "unit-run", ticket: 1, outcome: "unknown", observed: "lost response" }
+    let t = WorkSettlement { run_id: "unit-run", ticket: 1, outcome: "ok", observed: "late reply" }
+    let j = WorkJournal { schema: 1, workflow: w, records: [
+        WorkRecord { kind: "intent", request: req.clone(), settlement: .None },
+        WorkRecord { kind: "settled", request: req.clone(), settlement: .Some(s) },
+        WorkRecord { kind: "settled", request: req.clone(), settlement: .Some(t) },
+    ] }
+    assert inspect_work(j).status == "invalid_journal"
+}

@@ -1,0 +1,59 @@
+namespace ominus.core
+
+priv fn governed_example(mode: str) -> GateInput {
+    GateInput {
+        schema: 1, principal: "client", request_digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        policy_digest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", now: 10,
+        workflow: Workflow { schema: 1, run_id: "request", profile: Manifest {
+            schema: 1, grants: ["record"], plugins: [
+                Plugin { id: "client", revision: "1", provides: [], dependencies: ["service@1"], effects: [], ceiling: ["record"] },
+                Plugin { id: "host", revision: "1", provides: ["service@1"], dependencies: [], effects: ["record"], ceiling: ["record"] },
+            ] }, tasks: [WorkTask { id: "effect", caller: "client", service: "service@1", effect: "record", verb: "put", payload: "{}", after: [] }],
+            contracts: .Some(MethodContracts { schema: 1, id: "example", methods: [
+                MethodContract { service: "service@1", verb: "put", effect: "record", input: ShapeContract { fields: [] }, output: ShapeContract { fields: [] } }
+            ] })
+        },
+        rules: [ GateRule { principal: "client", service: "service@1", verb: "put", effect: "record", mode: mode.clone() } ], approval: .None,
+    }
+}
+test "dynamic governance denies absent duplicate or denied rule" {
+    let g = governed_example("deny")
+    assert gate(g).status == "denied"
+    g.rules[0].mode = "allow"
+    assert gate(g).status == "admitted"
+    g.rules.push(g.rules[0].clone())
+    assert gate(g).status == "denied"
+    g.rules = []
+    assert gate(g).status == "denied"
+}
+test "approval is exact principal request policy and expiry bound" {
+    let g = governed_example("approval")
+    assert gate(g).status == "approval_required"
+    let a = GateApproval { principal: g.principal.clone(), request_digest: g.request_digest.clone(), policy_digest: g.policy_digest.clone(), expires: 11 }
+    g.approval = .Some(a.clone())
+    assert gate(g).status == "admitted"
+    g.now = 11
+    assert gate(g).status == "approval_required"
+    g.now = 10
+    g.policy_digest = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    assert gate(g).status == "approval_required"
+    g.policy_digest = a.policy_digest.clone()
+    g.request_digest = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    assert gate(g).status == "approval_required"
+    g.request_digest = a.request_digest.clone()
+    let b = a.clone()
+    b.principal = "other"
+    g.approval = .Some(b)
+    assert gate(g).status == "approval_required"
+}
+test "governance cannot grant authority missing from composition or contract" {
+    let g = governed_example("allow")
+    g.workflow.tasks[0].payload = "{\"undeclared\":1}"
+    assert gate(g).status == "denied"
+    g.workflow.tasks[0].payload = "{}"
+    g.workflow.tasks[0].caller = "forged"
+    assert gate(g).status == "denied"
+    g.workflow.tasks[0].caller = "client"
+    g.workflow.profile.grants = []
+    assert gate(g).status == "denied"
+}

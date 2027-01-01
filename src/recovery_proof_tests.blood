@@ -1,0 +1,157 @@
+namespace ominus.core
+
+// A finite independent oracle over *actual inspect_work* output. Two typed
+// operations, 20 possible record actions at every step, including all wrong
+// tickets, stale run identities, malformed output, and adversarial replay.
+// State space closes because invalid/terminal prefixes cannot make progress.
+@derive(Eq, Hash, std.Json)
+priv struct RecoveryState {
+    pub history: Vec<u8>,
+    pub phase: u8, // 0 ready, 1 intent pending, 2 uncertain, 3 failed, 4 committed, 5 invalid
+    pub completed: u8,
+}
+@derive(Copy)
+priv struct RecoveryModel { mutant: u8, flow: bool = false }
+
+priv fn proof_workflow() -> Workflow {
+    Workflow { schema: 1, run_id: "proof", profile: Manifest {
+        schema: 1, grants: ["write"], plugins: [
+            Plugin { id: "client", revision: "1", provides: [], dependencies: ["service@1"], effects: [], ceiling: ["write"] },
+            Plugin { id: "provider", revision: "1", provides: ["service@1"], dependencies: [], effects: ["write"], ceiling: ["write"] },
+        ],
+    }, contracts: .Some(MethodContracts { schema: 1, id: "proof@1", methods: [
+        MethodContract { service: "service@1", verb: "put", effect: "write", input: ShapeContract { fields: [] },
+            output: ShapeContract { fields: [FieldRule { name: "receipt", kind: "string", required: true, max_bytes: 16 }] } },
+    ] }), tasks: [
+        WorkTask { id: "a", caller: "client", service: "service@1", effect: "write", verb: "put", payload: "{}", after: [] },
+        WorkTask { id: "b", caller: "client", service: "service@1", effect: "write", verb: "put", payload: "{}", after: ["a"] },
+    ] }
+}
+priv fn record_for(w: Workflow, event: u8) -> WorkRecord {
+    let p = work_plan(w)
+    let index = (event % 2).to_u64()
+    let r = p.requests[index].clone()
+    if w.schema == 2 && index == 1 { r.payload = "{\"value\":\"ok\"}" }
+    let kind = event / 2
+    let settlement = WorkSettlement { run_id: r.run_id.clone(), ticket: r.ticket, outcome: "ok", observed: "{\"receipt\":\"ok\"}" }
+    if kind == 0 { return WorkRecord { kind: "intent", request: r, settlement: .None } }
+    if kind == 2 || kind == 5 { settlement.outcome = "failed_unchanged"; settlement.observed = "unchanged" }
+    if kind == 3 || kind == 9 { settlement.outcome = "unknown"; settlement.observed = "timeout" }
+    if kind == 6 { settlement.run_id = "old-run" }
+    if kind == 7 { settlement.observed = "{\"receipt\":false}" }
+    if kind == 8 { r.payload = "forged" }
+    WorkRecord { kind: if kind == 4 || kind == 5 || kind == 9 { "reconciled" } else { "settled" },
+        request: r, settlement: .Some(settlement) }
+}
+impl verify.Model<RecoveryState,u8> for RecoveryModel {
+    fn init(_m: Self, mut out: Vec<RecoveryState>) {
+        out.push(RecoveryState { history: [], phase: 0, completed: 0 })
+    }
+    fn actions(_m: Self, s: RecoveryState, mut out: Vec<u8>) {
+        if s.phase == 5 { return }
+        for action in 0..20u8 { out.push(action) }
+    }
+    fn step(_m: Self, s: RecoveryState, a: u8) -> Option<RecoveryState> {
+        if s.phase == 5 { return .None }
+        let n = s.clone()
+        n.history.push(a)
+        let idx = a % 2
+        let group = a / 2
+        if s.phase >= 3 || idx != s.completed {
+            n.phase = 5
+        } else {
+            if s.phase == 0 && group == 0 { n.phase = 1 }
+            else if s.phase == 1 && group == 3 { n.phase = 2 }
+            else if (s.phase == 1 && (group == 1 || group == 4)) || (s.phase == 2 && group == 4) {
+                n.completed += 1
+                n.phase = if n.completed == 2 { 4 } else { 0 }
+            } else if (s.phase == 1 && (group == 2 || group == 5)) || (s.phase == 2 && group == 5) {
+                n.phase = 3
+            } else { n.phase = 5 }
+        }
+        .Some(n)
+    }
+    fn check(m: Self, s: RecoveryState, mut broken: Vec<verify.FailureId>) {
+        let w = proof_workflow()
+        if m.flow {
+            w.schema = 2
+            let .Some(c) = w.contracts else { return }
+            c.methods[0].input.fields = [FieldRule { name: "value", kind: "string", required: true, max_bytes: 16 }]
+            w.contracts = .Some(c)
+            w.tasks[0].payload = "{\"value\":\"initial\"}"
+            w.tasks[1].bindings = .Some([InputBinding { input: "value", task: "a", output: "receipt" }])
+        }
+        let recs: Vec<WorkRecord> = []
+        for a in s.history { recs.push(record_for(w,a)) }
+        let result = inspect_work(WorkJournal { schema: 1, workflow: w, records: recs })
+        // Plant a retry-on-uncertainty result fault, distinct from production code.
+        if m.mutant == 1 && s.phase == 2 { result.next = result.pending.clone() }
+        // Test-only mutation: pretend a resolved consumer may use a different value.
+        if m.mutant == 2 && s.phase == 0 && s.completed == 1 {
+            if result.next is .Some(r) { let fix = r.clone(); fix.payload = "{\"value\":\"forged\"}"; result.next = .Some(fix) }
+        }
+        if m.flow && s.phase == 0 && s.completed == 1 {
+            if result.next is .Some(r) && r.payload != "{\"value\":\"ok\"}" {
+                broken.push(verify.FailureId.invariant("verified_dataflow",.Custom("consumer did not receive the prior definitive output")))
+            }
+        }
+        let expected = match s.phase {
+            0 => "ready",
+            1 => "needs_reconciliation",
+            2 => "needs_reconciliation",
+            3 => "failed",
+            4 => "committed",
+            _ => "invalid_journal",
+        }
+        if result.status != expected {
+            broken.push(verify.FailureId.invariant("reference_status",.Custom("actual inspector diverged from independent transition oracle")))
+        }
+        if s.phase != 5 && result.completed != s.completed.to_u64() {
+            broken.push(verify.FailureId.invariant("committed_count",.Custom("completed count mismatch")))
+        }
+        if s.phase == 0 {
+            if result.next.is_none() || result.pending.is_some() {
+                broken.push(verify.FailureId.invariant("ready_has_one_next",.Custom("ready state progression mismatch")))
+            } else if result.next is .Some(r) && r.ticket != s.completed.to_u64()+1 {
+                broken.push(verify.FailureId.invariant("next_ticket",.Custom("wrong next ticket")))
+            }
+        } else {
+            if result.next.is_some() {
+                broken.push(verify.FailureId.invariant("no_dispatch_without_settlement",.Custom("blocked/terminal state exposed next operation")))
+            }
+            if s.phase == 1 || s.phase == 2 {
+                if result.pending.is_none() || (result.pending is .Some(r) && r.ticket != s.completed.to_u64()+1) {
+                    broken.push(verify.FailureId.invariant("exact_pending",.Custom("pending operation identity mismatch")))
+                }
+            }
+        }
+    }
+}
+
+test "exhaustive actual journal inspector conformance over two typed tasks" {
+    let proof = verify.spec<RecoveryModel,RecoveryState,u8>(RecoveryModel { mutant: 0 }).try_explore(.{name:"ominus_recovery",max_states:.Some(100000u64),max_depth:.Some(20u64)}).verdict
+    assert proof is .Proved { .. }
+    if proof is .Proved { stats: .Graph { states, edges, depth, .. } } {
+        let _ = dbg("bounded journal inspector proved states=$states edges=$edges depth=$depth")
+    }
+}
+test "recovery mutation check catches retry-on-uncertainty" {
+    let proof = verify.spec<RecoveryModel,RecoveryState,u8>(RecoveryModel { mutant: 1 }).try_explore(.{name:"ominus_retry_mutant",max_states:.Some(100000u64),max_depth:.Some(20u64)}).verdict
+    assert proof is .Violated { .. }
+    if proof is .Violated { witness: .Trace { steps, .. }, .. } {
+        let _ = dbg("mutant caught witness=${std.json.encode(steps)}")
+    }
+}
+
+test "bounded dataflow journal conformance and forged-input mutant" {
+    let proof = verify.spec<RecoveryModel,RecoveryState,u8>(RecoveryModel { mutant: 0, flow: true }).try_explore(.{name:"ominus_dataflow",max_states:.Some(100000u64),max_depth:.Some(20u64)}).verdict
+    assert proof is .Proved { .. }
+    if proof is .Proved { stats: .Graph { states, edges, depth, .. } } {
+        let _ = dbg("bounded dataflow inspector proved states=$states edges=$edges depth=$depth")
+    }
+    let mutant = verify.spec<RecoveryModel,RecoveryState,u8>(RecoveryModel { mutant: 2, flow: true }).try_explore(.{name:"ominus_dataflow_mutant",max_states:.Some(100000u64),max_depth:.Some(20u64)}).verdict
+    assert mutant is .Violated { .. }
+    if mutant is .Violated { witness: .Trace { steps, .. }, .. } {
+        let _ = dbg("forged-input mutant caught witness=${std.json.encode(steps)}")
+    }
+}

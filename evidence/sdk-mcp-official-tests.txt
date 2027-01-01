@@ -1,0 +1,1 @@
+Official MCP Python SDK 1.29.0 PASS; negotiated 2025-11-25; listed and called real native planner.

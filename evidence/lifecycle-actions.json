@@ -1,0 +1,188 @@
+{
+  "successful_and_failed": [
+    {
+      "ticket": 1,
+      "operation": "start",
+      "plugin": "store",
+      "revision": "1",
+      "phase": "apply"
+    },
+    {
+      "ticket": 2,
+      "operation": "start",
+      "plugin": "consumer",
+      "revision": "1",
+      "phase": "apply"
+    },
+    {
+      "ticket": 3,
+      "operation": "start",
+      "plugin": "telemetry",
+      "revision": "1",
+      "phase": "apply"
+    },
+    {
+      "ticket": 1,
+      "operation": "stop",
+      "plugin": "consumer",
+      "revision": "1",
+      "phase": "apply"
+    },
+    {
+      "ticket": 2,
+      "operation": "stop",
+      "plugin": "store",
+      "revision": "1",
+      "phase": "apply"
+    },
+    {
+      "ticket": 3,
+      "operation": "start",
+      "plugin": "store",
+      "revision": "2",
+      "phase": "apply"
+    },
+    {
+      "ticket": 4,
+      "operation": "start",
+      "plugin": "consumer",
+      "revision": "1",
+      "phase": "apply"
+    },
+    {
+      "ticket": 1,
+      "operation": "stop",
+      "plugin": "consumer",
+      "revision": "1",
+      "phase": "apply"
+    },
+    {
+      "ticket": 2,
+      "operation": "stop",
+      "plugin": "store",
+      "revision": "2",
+      "phase": "apply"
+    },
+    {
+      "ticket": 3,
+      "operation": "start",
+      "plugin": "store",
+      "revision": "1",
+      "phase": "apply"
+    },
+    {
+      "ticket": 4,
+      "operation": "start",
+      "plugin": "consumer",
+      "revision": "1",
+      "phase": "apply"
+    },
+    {
+      "ticket": 5,
+      "operation": "stop",
+      "plugin": "store",
+      "revision": "1",
+      "phase": "rollback"
+    },
+    {
+      "ticket": 6,
+      "operation": "start",
+      "plugin": "store",
+      "revision": "2",
+      "phase": "rollback"
+    },
+    {
+      "ticket": 7,
+      "operation": "start",
+      "plugin": "consumer",
+      "revision": "1",
+      "phase": "rollback"
+    },
+    {
+      "ticket": 1,
+      "operation": "stop",
+      "plugin": "consumer",
+      "revision": "1",
+      "phase": "apply"
+    },
+    {
+      "ticket": 2,
+      "operation": "stop",
+      "plugin": "store",
+      "revision": "2",
+      "phase": "apply"
+    },
+    {
+      "ticket": 3,
+      "operation": "start",
+      "plugin": "consumer",
+      "revision": "1",
+      "phase": "rollback"
+    },
+    {
+      "ticket": 1,
+      "operation": "stop",
+      "plugin": "consumer",
+      "revision": "1",
+      "phase": "apply"
+    }
+  ],
+  "failed_rollback": [
+    {
+      "ticket": 1,
+      "operation": "start",
+      "plugin": "store",
+      "revision": "1",
+      "phase": "apply"
+    },
+    {
+      "ticket": 2,
+      "operation": "start",
+      "plugin": "consumer",
+      "revision": "1",
+      "phase": "apply"
+    },
+    {
+      "ticket": 3,
+      "operation": "start",
+      "plugin": "telemetry",
+      "revision": "1",
+      "phase": "apply"
+    },
+    {
+      "ticket": 1,
+      "operation": "stop",
+      "plugin": "consumer",
+      "revision": "1",
+      "phase": "apply"
+    },
+    {
+      "ticket": 2,
+      "operation": "stop",
+      "plugin": "store",
+      "revision": "1",
+      "phase": "apply"
+    },
+    {
+      "ticket": 3,
+      "operation": "start",
+      "plugin": "store",
+      "revision": "2",
+      "phase": "apply"
+    },
+    {
+      "ticket": 4,
+      "operation": "start",
+      "plugin": "consumer",
+      "revision": "1",
+      "phase": "apply"
+    },
+    {
+      "ticket": 5,
+      "operation": "stop",
+      "plugin": "store",
+      "revision": "2",
+      "phase": "rollback"
+    }
+  ]
+}

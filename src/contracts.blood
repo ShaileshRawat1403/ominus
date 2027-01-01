@@ -1,0 +1,149 @@
+namespace ominus.core
+
+// A deliberately small, deterministic operation contract language. Contracts
+// are closed, flat JSON objects with primitive fields. This is a subset, not
+// a claim to implement JSON Schema or to constrain unmediated host behaviour.
+@derive(std.Json, Eq)
+pub struct FieldRule {
+    pub name: str,
+    pub kind: str,
+    pub required: bool,
+    pub max_bytes: u64,
+}
+@derive(std.Json, Eq)
+pub struct ShapeContract {
+    pub fields: Vec<FieldRule>,
+}
+@derive(std.Json, Eq)
+pub struct MethodContract {
+    pub service: str,
+    pub verb: str,
+    pub effect: str,
+    pub input: ShapeContract,
+    pub output: ShapeContract,
+}
+@derive(std.Json, Eq)
+pub struct MethodContracts {
+    pub schema: u64,
+    pub id: str,
+    pub methods: Vec<MethodContract>,
+}
+priv fn valid_kind(kind: str) -> bool {
+    kind == "string" || kind == "u64" || kind == "i64" || kind == "boolean" || kind == "number" || kind == "null"
+}
+priv fn valid_shape(shape: ShapeContract) -> bool {
+    if shape.fields.len() > 32 { return false }
+    let names: Vec<str> = []
+    for f in shape.fields {
+        if f.name.len() == 0 || f.name.len() > 128 || contains(names,f.name) || !valid_kind(f.kind) {
+            return false
+        }
+        if f.kind == "string" {
+            if f.max_bytes == 0 || f.max_bytes > 4096 { return false }
+        } else if f.max_bytes != 0 { return false }
+        names.push(f.name.clone())
+    }
+    true
+}
+pub fn valid_contracts(contracts: MethodContracts) -> bool {
+    if contracts.schema != 1 || contracts.id.len() == 0 || contracts.id.len() > 128 || contracts.methods.len() > 128 {
+        return false
+    }
+    let seen: Vec<str> = []
+    for m in contracts.methods {
+        if m.service.len() == 0 || m.service.len() > 128 || m.verb.len() == 0 || m.verb.len() > 128 ||
+           m.effect.len() == 0 || m.effect.len() > 128 || !valid_shape(m.input) || !valid_shape(m.output) {
+            return false
+        }
+        // Length-delimited identity avoids concatenation collisions.
+        let key = "${m.service.len()}:${m.service}${m.verb}"
+        if contains(seen,key) { return false }
+        seen.push(key)
+    }
+    true
+}
+pub fn method_for(c: MethodContracts, service: str, verb: str) -> Option<MethodContract> {
+    for m in c.methods {
+        if m.service == service && m.verb == verb { return .Some(m.clone()) }
+    }
+    .None
+}
+priv fn field_for(shape: ShapeContract, name: str) -> Option<FieldRule> {
+    for f in shape.fields { if f.name == name { return .Some(f.clone()) } }
+    .None
+}
+
+pub fn validate_json(shape: ShapeContract, text: str) -> bool {
+    if !valid_shape(shape) || text.len() > 4096 { return false }
+    let value = try { std.json.Value.parse(text)? } catch { std.json.Bad { .. } => { return false } }
+    if !value.is_object() { return false }
+    let count: u64 = 0
+    for f in shape.fields {
+        let found = value.get_view(f.name)
+        let .Some(v) = found else {
+            if f.required { return false }
+            continue
+        }
+        count += 1
+        let ok = match f.kind {
+            "string" => v.is_str() && v.len() <= f.max_bytes,
+            "u64" => v.as_u64().is_some(),
+            "i64" => v.as_i64().is_some(),
+            "boolean" => v.is_bool(),
+            "number" => v.as_f64().is_some(),
+            "null" => v.is_null(),
+            _ => false,
+        }
+        if !ok { return false }
+    }
+    // Object member count differs if an undeclared or duplicate field exists.
+    count == value.len()
+}
+
+// Check language inclusion: every closed object accepted by 'from' must
+// also be accepted by 'to'. This is exact for the supported field fragment.
+// Primitive kind changes conservatively count as incompatible (even i64->number).
+priv fn included(from: ShapeContract, to: ShapeContract) -> bool {
+    for a in from.fields {
+        let .Some(b) = field_for(to,a.name) else { return false }
+        if a.kind != b.kind || a.max_bytes > b.max_bytes || (!a.required && b.required) { return false }
+    }
+    for b in to.fields {
+        if b.required && field_for(from,b.name).is_none() { return false }
+    }
+    true
+}
+@derive(std.Json, Eq)
+pub struct Compatibility {
+    pub ok: bool,
+    pub errors: Vec<Diagnostic>,
+}
+pub fn compatible(old: MethodContracts, target: MethodContracts) -> Compatibility {
+    if !valid_contracts(old) || !valid_contracts(target) {
+        return Compatibility { ok: false, errors: [diag("invalid_contracts","","schema or method invalid",[])] }
+    }
+    let errors: Vec<Diagnostic> = []
+    for a in old.methods {
+        let label = "${a.service}/${a.verb}"
+        let .Some(b) = method_for(target,a.service,a.verb) else {
+            errors.push(diag("removed_method",label,"existing caller loses its method",[]));continue
+        }
+        if a.effect != b.effect { errors.push(diag("effect_changed",label,"authority contract changed",[])) }
+        // Input contravariance: target accepts all previous inputs.
+        if !included(a.input,b.input) { errors.push(diag("input_narrowed",label,"new provider rejects a previously valid input",[])) }
+        // Output covariance: target promises only outputs accepted by old callers.
+        if !included(b.output,a.output) { errors.push(diag("output_widened",label,"new provider can return an invalid old-client output",[])) }
+    }
+    Compatibility { ok: errors.is_empty(), errors }
+}
+
+pub fn contract_cli(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    if args.len() == 3 && args[0] == "contract-diff" {
+        let a = std.json.decode<MethodContracts>(std.sys.Fs.read_regular_bounded_nofollow(args[1],1048576)?.to_str()?)?
+        let b = std.json.decode<MethodContracts>(std.sys.Fs.read_regular_bounded_nofollow(args[2],1048576)?.to_str()?)?
+        let c = compatible(a,b)
+        std.sys.Stdio.write_out("${std.json.encode(c)}\n")?
+        return if c.ok { 0u8 } else { 1u8 }
+    }
+    2u8
+}

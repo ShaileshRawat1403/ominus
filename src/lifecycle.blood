@@ -1,0 +1,108 @@
+namespace ominus.core
+
+@derive(std.Json, Eq)
+pub struct Action {
+    pub ticket: u64,
+    pub operation: str,
+    pub plugin: str,
+    pub revision: str,
+    pub phase: str,
+}
+@derive(std.Json, Eq)
+pub struct Settlement {
+    pub ticket: u64,
+    pub outcome: str,
+}
+@derive(std.Json, Eq)
+pub struct LifecycleFrame {
+    pub kind: str,
+    pub action: Option<Action>,
+    pub status: str,
+    pub detail: str,
+}
+
+pub service LifecycleEffects {
+    fn perform(action: Action) -> str fails { std.sys.IoError, std.Malformed, std.json.Bad }
+}
+
+priv fn frame(kind: str, action: Option<Action>, status: str, detail: str) -> LifecycleFrame {
+    LifecycleFrame { kind: kind.clone(), action: action.clone(), status: status.clone(), detail: detail.clone() }
+}
+
+// The host is the authority for lifecycle observations; clients submitting
+// manifests cannot settle actions. The local trusted-host link is not a sandbox.
+pub layer LifecycleEffects.Stdio: LifecycleEffects needs { std.sys.Stdio } {
+    fn perform(action: Action) -> str fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+        std.sys.Stdio.write_out("${std.json.encode(frame("action", .Some(action.clone()), "", ""))}\n")?
+        let buf = std.bytes.Bytes.new()
+        while buf.len() <= 4096 {
+            let n = std.sys.Stdio.read_in(mut buf)?
+            if n == 0 || buf.len() > 4096 { return "unknown" }
+            let end = buf.view_of().find_byte(0, buf.len(), '\n')
+            if end < buf.len() {
+                // Never accept a pre-queued future settlement.
+                if end + 1 != buf.len() { return "unknown" }
+                let s = try { std.json.decode<Settlement>(buf.to_str_range(0,end)?)? } catch {
+                    std.Malformed { .. } => { return "unknown" },
+                    std.json.Bad { .. } => { return "unknown" },
+                }
+                if s.ticket != action.ticket { return "unknown" }
+                if s.outcome == "ok" || s.outcome == "failed_unchanged" { return s.outcome.clone() }
+                return "unknown"
+            }
+        }
+        "unknown"
+    }
+}
+priv fn act(ticket: u64, operation: str, p: Plugin, phase: str) -> str needs { LifecycleEffects } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    LifecycleEffects.perform(Action { ticket, operation: operation.clone(), plugin: p.id.clone(), revision: p.revision.clone(), phase: phase.clone() })?
+}
+
+pub fn execute(old: Manifest, target: Manifest) -> LifecycleFrame needs { LifecycleEffects } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let change = reconcile(old,target)
+    if !change.ok { return frame("terminal", .None, "refused", std.json.encode(change.errors)) }
+    let stopping: Vec<str> = []
+    let starting: Vec<str> = []
+    let ticket: u64 = 0
+    let failed = false
+    for id in change.stop {
+        let .Some(p) = find_plugin(old,id) else { return frame("terminal", .None, "needs_reconciliation", "missing old descriptor") }
+        ticket += 1
+        let result = act(ticket,"stop",p,"apply")?
+        if result == "unknown" { return frame("terminal", .None, "needs_reconciliation", "stop outcome unknown") }
+        if result != "ok" { failed = true; break }
+        stopping.push(id.clone())
+    }
+    if !failed {
+        for id in change.start {
+            let .Some(p) = find_plugin(target,id) else { return frame("terminal", .None, "needs_reconciliation", "missing target descriptor") }
+            ticket += 1
+            let result = act(ticket,"start",p,"apply")?
+            if result == "unknown" { return frame("terminal", .None, "needs_reconciliation", "start outcome unknown") }
+            if result != "ok" { failed = true; break }
+            starting.push(id.clone())
+        }
+    }
+    if !failed { return frame("terminal", .None, "committed", "") }
+    // Only compensate operations confirmed successful. A failed or unknown
+    // compensation halts; never blindly retry or pretend rollback succeeded.
+    let i = starting.len()
+    while i > 0 {
+        i -= 1
+        let .Some(p) = find_plugin(target,starting[i]) else { return frame("terminal", .None, "needs_reconciliation", "missing rollback descriptor") }
+        ticket += 1
+        if act(ticket,"stop",p,"rollback")? != "ok" {
+            return frame("terminal", .None, "needs_reconciliation", "rollback stop failed")
+        }
+    }
+    let i = stopping.len()
+    while i > 0 {
+        i -= 1
+        let .Some(p) = find_plugin(old,stopping[i]) else { return frame("terminal", .None, "needs_reconciliation", "missing rollback descriptor") }
+        ticket += 1
+        if act(ticket,"start",p,"rollback")? != "ok" {
+            return frame("terminal", .None, "needs_reconciliation", "rollback start failed")
+        }
+    }
+    frame("terminal", .None, "rolled_back", "host reported unchanged failure; confirmed prior lifecycle restored")
+}

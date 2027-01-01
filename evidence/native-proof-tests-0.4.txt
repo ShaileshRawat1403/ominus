@@ -1,0 +1,10 @@
+query-v2 test scope=workspace
+ominus.core.exhaustive actual journal inspector conformance over two typed tasks (depth 0, Direct) native
+  pass cases=1
+recovery_proof_tests.blood:117: bounded journal inspector proved states=661 edges=660 depth=7
+
+ominus.core.recovery mutation check catches retry-on-uncertainty (depth 0, Direct) native
+  pass cases=1
+recovery_proof_tests.blood:124: mutant caught witness=[0,6]
+
+ok listed=0 picked=15 executed=15 passed=15 failed=0 skipped=0 refused=0

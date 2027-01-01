@@ -1,0 +1,39 @@
+{
+  "system": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "binary_bytes": 412056,
+  "cases": [
+    {
+      "plugins": 0,
+      "kind": "chain",
+      "trials": 25,
+      "p50_ms": 3.732,
+      "p95_ms": 24.586,
+      "max_ms": 24.966
+    },
+    {
+      "plugins": 8,
+      "kind": "chain",
+      "trials": 25,
+      "p50_ms": 2.377,
+      "p95_ms": 7.157,
+      "max_ms": 7.199
+    },
+    {
+      "plugins": 32,
+      "kind": "chain",
+      "trials": 25,
+      "p50_ms": 2.687,
+      "p95_ms": 7.266,
+      "max_ms": 7.745
+    },
+    {
+      "plugins": 128,
+      "kind": "chain",
+      "trials": 25,
+      "p50_ms": 4.817,
+      "p95_ms": 11.6,
+      "max_ms": 14.997
+    }
+  ],
+  "child_max_rss_kib": 11904
+}

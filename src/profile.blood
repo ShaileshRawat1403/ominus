@@ -1,0 +1,71 @@
+namespace ominus.core
+
+// Ordered overlays can change implementation descriptors, never expand the
+// grant ceiling. Profiles are data, not executable expressions.
+@derive(std.Json, Eq)
+pub struct Overlay {
+    pub name: str,
+    pub remove: Vec<str>,
+    pub upsert: Vec<Plugin>,
+    pub restrict: Option<Vec<str>>,
+}
+@derive(std.Json, Eq)
+pub struct Profile {
+    pub base: Manifest,
+    pub overlays: Vec<Overlay>,
+}
+@derive(std.Json, Eq)
+pub struct Assembly {
+    pub ok: bool,
+    pub manifest: Option<Manifest>,
+    pub plan: Plan,
+}
+priv fn assembly_error(name: str, reason: str, detail: str) -> Assembly {
+    Assembly { ok: false, manifest: .None, plan: reject(diag(reason,name,detail,[])) }
+}
+pub fn assemble(profile: Profile) -> Assembly {
+    if profile.overlays.len() > 32 || profile.base.schema != 1 || bad_list(profile.base.grants) {
+        return assembly_error("", "invalid_profile", "invalid base or too many overlays")
+    }
+    // Base must be independently well-formed as a composition. Empty is valid.
+    let base = compose(profile.base)
+    if !base.ok { return Assembly { ok: false, manifest: .None, plan: base } }
+    let m = profile.base.clone()
+    let seen: Vec<str> = []
+    for layer in profile.overlays {
+        if layer.name.len() == 0 || layer.name.len() > 128 || contains(seen,layer.name) ||
+           bad_list(layer.remove) || layer.upsert.len() > 128 {
+            return assembly_error(layer.name,"invalid_overlay","duplicate or oversized overlay")
+        }
+        seen.push(layer.name.clone())
+        match layer.restrict {
+            .Some(caps) => {
+                if bad_list(caps) { return assembly_error(layer.name,"invalid_overlay","invalid grant list") }
+                for cap in caps {
+                    if !contains(m.grants,cap) { return assembly_error(layer.name,"grant_expansion",cap) }
+                }
+                m.grants = caps.clone()
+            },
+            .None => {},
+        }
+        let changed: Vec<str> = []
+        for id in layer.remove {
+            if find_plugin(m,id).is_none() { return assembly_error(layer.name,"unknown_removal",id) }
+            changed.push(id.clone())
+        }
+        for p in layer.upsert {
+            if contains(changed,p.id) { return assembly_error(layer.name,"conflicting_overlay_operation",p.id) }
+            changed.push(p.id.clone())
+        }
+        let plugins: Vec<Plugin> = []
+        for p in m.plugins {
+            if !contains(changed,p.id) { plugins.push(p.clone()) }
+        }
+        for p in layer.upsert { plugins.push(p.clone()) }
+        if plugins.len() > 128 { return assembly_error(layer.name,"invalid_overlay","too many plugins") }
+        m.plugins = plugins
+    }
+    let plan = compose(m)
+    if !plan.ok { return Assembly { ok: false, manifest: .None, plan } }
+    Assembly { ok: true, manifest: .Some(m), plan }
+}

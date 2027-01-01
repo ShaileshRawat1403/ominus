@@ -1,0 +1,1 @@
+Browser PASS: native profile checks, graph inspector, authority witness, replacement diff, editor, contract compatibility, native workflow, lost-ack and invalid-output recovery, trace inspector, light theme and mobile layout.

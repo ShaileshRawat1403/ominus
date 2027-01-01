@@ -1,0 +1,297 @@
+namespace ominus.core
+
+// OMINUS: deterministic, product-independent composition kernel.
+// A service name includes its protocol major version, e.g. clock@1.
+// Authority strings are opaque labels. All effects are conservatively
+// propagated across dependencies; they are not OS permissions.
+@derive(std.Json, Eq)
+pub struct Plugin {
+    pub id: str,
+    pub revision: str,
+    pub provides: Vec<str>,
+    pub dependencies: Vec<str>,
+    pub effects: Vec<str>,
+    pub ceiling: Vec<str>,
+}
+@derive(std.Json, Eq)
+pub struct Manifest {
+    pub schema: u64,
+    pub grants: Vec<str>,
+    pub plugins: Vec<Plugin>,
+}
+@derive(std.Json, Eq)
+pub struct Binding {
+    pub consumer: str,
+    pub service: str,
+    pub provider: str,
+}
+@derive(std.Json, Eq)
+pub struct Exposure {
+    pub effect: str,
+    pub path: Vec<str>,
+}
+@derive(std.Json, Eq)
+pub struct Node {
+    pub id: str,
+    pub authority: Vec<Exposure>,
+}
+@derive(std.Json, Eq)
+pub struct Diagnostic {
+    pub code: str,
+    pub subject: str,
+    pub detail: str,
+    pub path: Vec<str>,
+}
+@derive(std.Json, Eq)
+pub struct Plan {
+    pub ok: bool,
+    pub nodes: Vec<Node>,
+    pub bindings: Vec<Binding>,
+    pub errors: Vec<Diagnostic>,
+}
+
+pub fn diag(code: str, subject: str, detail: str, path: Vec<str>) -> Diagnostic {
+    Diagnostic { code: code.clone(), subject: subject.clone(), detail: detail.clone(), path: path.clone() }
+}
+pub fn reject(d: Diagnostic) -> Plan {
+    Plan { ok: false, nodes: [], bindings: [], errors: [d.clone()] }
+}
+pub fn contains(xs: Vec<str>, x: str) -> bool {
+    for y in xs { if y == x { return true } }
+    false
+}
+pub fn bad_list(xs: Vec<str>) -> bool {
+    if xs.len() > 64 { return true }
+    let seen: Vec<str> = []
+    for x in xs {
+        if x.len() == 0 || x.len() > 128 || contains(seen, x) { return true }
+        seen.push(x.clone())
+    }
+    false
+}
+pub fn find_plugin(m: Manifest, id: str) -> Option<Plugin> {
+    for p in m.plugins { if p.id == id { return .Some(p.clone()) } }
+    .None
+}
+priv fn find_provider(m: Manifest, service: str) -> Option<str> {
+    for p in m.plugins { if contains(p.provides, service) { return .Some(p.id.clone()) } }
+    .None
+}
+priv fn node_for(nodes: Vec<Node>, id: str) -> Option<Node> {
+    for n in nodes { if n.id == id { return .Some(n.clone()) } }
+    .None
+}
+priv fn exposure_for(xs: Vec<Exposure>, effect: str) -> bool {
+    for e in xs { if e.effect == effect { return true } }
+    false
+}
+priv fn sorted(xs: Vec<str>) -> Vec<str> {
+    let out = xs.clone()
+    out.sort()
+    out
+}
+priv fn has_node(nodes: Vec<Node>, id: str) -> bool {
+    for n in nodes { if n.id == id { return true } }
+    false
+}
+priv fn canonical(p: Plugin) -> Plugin {
+    Plugin {
+        id: p.id.clone(), revision: p.revision.clone(),
+        provides: sorted(p.provides), dependencies: sorted(p.dependencies),
+        effects: sorted(p.effects), ceiling: sorted(p.ceiling),
+    }
+}
+
+pub fn compose(m: Manifest) -> Plan {
+    if m.schema != 1 || m.plugins.len() > 128 || bad_list(m.grants) {
+        return reject(diag("invalid_manifest", "", "schema=1, bounded unique grants and at most 128 plugins required", []))
+    }
+    let ids: Vec<str> = []
+    let services: Vec<str> = []
+    for p in m.plugins {
+        if p.id.len() == 0 || p.id.len() > 128 || p.revision.len() == 0 || p.revision.len() > 128 ||
+            bad_list(p.provides) || bad_list(p.dependencies) || bad_list(p.effects) || bad_list(p.ceiling) {
+            return reject(diag("invalid_plugin", p.id, "invalid id, revision or duplicate/oversized field", [p.id.clone()]))
+        }
+        if contains(ids, p.id) { return reject(diag("duplicate_plugin", p.id, "", [p.id.clone()])) }
+        ids.push(p.id.clone())
+        for s in p.provides {
+            if contains(services, s) { return reject(diag("ambiguous_provider", p.id, s, [p.id.clone()])) }
+            services.push(s.clone())
+        }
+        for cap in p.ceiling {
+            if !contains(m.grants, cap) { return reject(diag("grant_exceeds_profile", p.id, cap, [p.id.clone()])) }
+        }
+    }
+    let ids = sorted(ids)
+    let bindings: Vec<Binding> = []
+    for id in ids {
+        let .Some(p) = find_plugin(m, id) else { return reject(diag("internal", id, "", [])) }
+        for s in sorted(p.dependencies) {
+            let .Some(provider) = find_provider(m, s) else {
+                return reject(diag("missing_service", p.id, s, [p.id.clone()]))
+            }
+            bindings.push(Binding { consumer: id.clone(), service: s.clone(), provider })
+        }
+    }
+    let nodes: Vec<Node> = []
+    while nodes.len() < ids.len() {
+        let chosen: Option<str> = .None
+        for id in ids {
+            if has_node(nodes, id) { continue }
+            let ready = true
+            for e in bindings {
+                if e.consumer == id && !has_node(nodes, e.provider) { ready = false; break }
+            }
+            if ready { chosen = .Some(id.clone()); break }
+        }
+        let .Some(id) = chosen else {
+            // Every remaining node has a remaining predecessor. Follow one
+            // deterministic dependency edge until a repeated node closes a cycle.
+            let path: Vec<str> = []
+            for candidate in ids {
+                if !has_node(nodes, candidate) { path.push(candidate.clone()); break }
+            }
+            while path.len() <= ids.len() {
+                let current = path[path.len() - 1]
+                let next: Option<str> = .None
+                for e in bindings {
+                    if e.consumer == current && !has_node(nodes, e.provider) {
+                        next = .Some(e.provider.clone()); break
+                    }
+                }
+                let .Some(n) = next else { break }
+                if contains(path, n) {
+                    let cycle: Vec<str> = []
+                    let started = false
+                    for x in path {
+                        if x == n { started = true }
+                        if started { cycle.push(x.clone()) }
+                    }
+                    cycle.push(n.clone())
+                    return reject(diag("dependency_cycle", n, "consumer-to-provider cycle", cycle))
+                }
+                path.push(n)
+            }
+            return reject(diag("dependency_cycle", "", "unresolved dependencies", path))
+        }
+        let .Some(p) = find_plugin(m, id) else { return reject(diag("internal", id, "", [])) }
+        let authority: Vec<Exposure> = []
+        for cap in sorted(p.effects) { authority.push(Exposure { effect: cap.clone(), path: [id.clone()] }) }
+        for e in bindings {
+            if e.consumer != id { continue }
+            let .Some(dep) = node_for(nodes, e.provider) else { return reject(diag("internal", id, "", [])) }
+            for cap in dep.authority {
+                if exposure_for(authority, cap.effect) { continue }
+                let path: Vec<str> = [id.clone()]
+                for x in cap.path { path.push(x.clone()) }
+                authority.push(Exposure { effect: cap.effect.clone(), path })
+            }
+        }
+        for cap in authority {
+            if !contains(p.ceiling, cap.effect) {
+                return reject(diag("authority_escape", id, cap.effect, cap.path))
+            }
+        }
+        nodes.push(Node { id, authority })
+    }
+    Plan { ok: true, nodes, bindings, errors: [] }
+}
+
+@derive(std.Json, Eq)
+pub struct Change {
+    pub ok: bool,
+    pub stop: Vec<str>,
+    pub start: Vec<str>,
+    pub keep: Vec<str>,
+    pub errors: Vec<Diagnostic>,
+}
+priv fn invalid_change(p: Plan) -> Change {
+    Change { ok: false, stop: [], start: [], keep: [], errors: p.errors.clone() }
+}
+
+pub fn reconcile(old: Manifest, target: Manifest) -> Change {
+    let a = compose(old)
+    if !a.ok { return invalid_change(a) }
+    let b = compose(target)
+    if !b.ok { return invalid_change(b) }
+    let dirty: Vec<str> = []
+    for p in old.plugins {
+        match find_plugin(target, p.id) {
+            .None => { dirty.push(p.id.clone()) },
+            .Some(q) => { if canonical(p) != canonical(q) { dirty.push(p.id.clone()) } },
+        }
+    }
+    for q in target.plugins {
+        if find_plugin(old, q.id).is_none() { dirty.push(q.id.clone()) }
+    }
+    // A consumer must restart if its provider changed, including bindings
+    // that were not present in the previous graph.
+    let changed = true
+    while changed {
+        changed = false
+        for e in a.bindings {
+            if contains(dirty, e.provider) && !contains(dirty, e.consumer) {
+                dirty.push(e.consumer.clone()); changed = true
+            }
+        }
+        for e in b.bindings {
+            if contains(dirty, e.provider) && !contains(dirty, e.consumer) {
+                dirty.push(e.consumer.clone()); changed = true
+            }
+        }
+    }
+    let stop: Vec<str> = []
+    let start: Vec<str> = []
+    let keep: Vec<str> = []
+    let i = a.nodes.len()
+    while i > 0 {
+        i -= 1
+        let n = a.nodes[i]
+        if contains(dirty, n.id) { stop.push(n.id.clone()) }
+    }
+    for n in b.nodes {
+        if contains(dirty, n.id) { start.push(n.id.clone()) } else { keep.push(n.id.clone()) }
+    }
+    Change { ok: true, stop, start, keep, errors: [] }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() > 0 && args[0] == "contract-diff" { return contract_cli(args)? }
+        if args.len() > 0 && (args[0] == "work-plan" || args[0] == "work-start" || args[0] == "work-inspect" || args[0] == "work-resume" || args[0] == "work-resolve") { return work_cli(args)? }
+        if args.len() == 1 && args[0] == "gate" { return gate_once()? }
+        if args.len() == 1 && args[0] == "request" { return serve_once()? }
+        if args.len() == 2 && args[0] == "profile" {
+            let spec = std.json.decode<Profile>(std.sys.Fs.read_text(args[1])?)?
+            let result = assemble(spec)
+            std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
+            return if result.ok { 0u8 } else { 1u8 }
+        }
+        if args.len() == 2 && args[0] == "compose" {
+            let m = std.json.decode<Manifest>(std.sys.Fs.read_text(args[1])?)?
+            let p = compose(m)
+            std.sys.Stdio.write_out("${std.json.encode(p)}\n")?
+            return if p.ok { 0u8 } else { 1u8 }
+        }
+        if args.len() == 3 && args[0] == "activate" {
+            let a = std.json.decode<Manifest>(std.sys.Fs.read_text(args[1])?)?
+            let b = std.json.decode<Manifest>(std.sys.Fs.read_text(args[2])?)?
+            provide { LifecycleEffects.Stdio } {
+                let result = execute(a,b)?
+                std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
+                return if result.status == "committed" { 0u8 } else { 1u8 }
+            }
+        }
+        if args.len() == 3 && args[0] == "reconcile" {
+            let a = std.json.decode<Manifest>(std.sys.Fs.read_text(args[1])?)?
+            let b = std.json.decode<Manifest>(std.sys.Fs.read_text(args[2])?)?
+            let p = reconcile(a,b)
+            std.sys.Stdio.write_out("${std.json.encode(p)}\n")?
+            return if p.ok { 0u8 } else { 1u8 }
+        }
+        std.sys.Stdio.eprintln("Usage: ominus compose profile.json | reconcile old.json target.json | activate old.json target.json | profile stack.json | request | gate | work-{plan,start,inspect,resume,resolve}")
+        2u8
+    }
+}

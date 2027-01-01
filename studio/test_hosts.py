@@ -1,0 +1,100 @@
+"""Exercise an independent application host through Studio's actual browser UI."""
+import json,os,pathlib,sqlite3,subprocess as sp,sys,tempfile,time,uuid
+from playwright.sync_api import sync_playwright,expect
+ROOT=pathlib.Path(__file__).resolve().parents[1]
+with tempfile.TemporaryDirectory(prefix="ominus07-") as tmp:
+    root=pathlib.Path(tmp);instance=uuid.uuid4().hex
+    artifact_data=root/"artifacts";studio_data=root/"studio";config=root/"hosts.json"
+    cfg={"schema":1,"hosts":[{"id":"notebook","name":"Artifact notebook","instance":instance,"argv":[sys.executable,str(ROOT/"sdk/host_bridge/artifact_host.py"),"--data",str(artifact_data),"--test-drop-ticket-one"],"bindings":[{"provider":"artifact-notebook","revision":"1","service":"artifact@1","verb":"publish","effect":"artifact.write","contract_id":"artifact-pack@1"}]}]}
+    config.write_text(json.dumps(cfg));config.chmod(0o600)
+    processes=[];artifact_data.mkdir(mode=0o700);identity=artifact_data/"instance-id";identity.write_text(instance)
+    unavailable=root/"offline"
+    server=sp.Popen([sys.executable,str(ROOT/"studio/server.py"),"--data",str(studio_data),"--port","8791","--host-registry",str(config)],stdout=sp.PIPE,stderr=sp.PIPE,text=True);processes.append(server)
+    try:
+        assert "OMINUS Studio" in server.stdout.readline(),server.stderr.read()
+        with sync_playwright() as p:
+            browser=p.chromium.launch(executable_path=os.environ["CHROMIUM"],args=["--no-sandbox"])
+            page=browser.new_page(viewport={"width":1440,"height":980})
+            errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
+            page.goto("http://127.0.0.1:8791")
+            expect(page.locator("#draft-status")).to_contain_text("Preflight passed")
+            page.locator("button[data-nav=settings]").click()
+            page.locator("button[data-nav=hosts]").click()
+            expect(page.get_by_text("2 ready hosts",exact=True)).to_be_visible()
+            page.get_by_role("button",name="Artifact notebook",exact=False).click()
+            expect(page.locator("#inspect-content")).to_contain_text("artifact@1 / publish")
+            page.screenshot(path=str(ROOT/"evidence/studio-07-hosts.png"),animations="disabled")
+            page.get_by_role("button",name="Import example").click()
+            expect(page.locator("h1")).to_have_text("Publish & audit artifact")
+            expect(page.locator("#draft-status")).to_contain_text("all hosts ready")
+            expect(page.locator("#run-draft")).to_be_enabled()
+            page.get_by_role("tab",name="Host bindings").click()
+            expect(page.get_by_text("3 of 3 operations ready")).to_be_visible()
+            expect(page.locator(".binding-row")).to_have_count(3)
+            page.locator(".binding-row").first.click()
+            expect(page.locator("#inspect-content")).to_contain_text("Artifact notebook")
+            page.wait_for_timeout(4000);page.screenshot(path=str(ROOT/"evidence/studio-07-bindings.png"),animations="disabled")
+            page.get_by_role("tab",name="Host bindings").focus();page.keyboard.press("ArrowLeft")
+            expect(page.get_by_role("tab",name="Workflow")).to_have_attribute("aria-selected","true")
+            expect(page.locator(".map-node")).to_have_count(3)
+            # Keyboard-resize persists; graph remains accessible.
+            old=int(page.locator("#resize-nav").get_attribute("aria-valuenow"))
+            page.locator("#resize-nav").focus();page.keyboard.press("ArrowRight")
+            expect(page.locator("#resize-nav")).to_have_attribute("aria-valuenow",str(old+12))
+            page.keyboard.press("ArrowLeft")
+            page.locator(".map-node[data-task=publish-note]").click()
+            page.locator("#view").evaluate("el=>el.scrollTop=0")
+            page.screenshot(path=str(ROOT/"evidence/studio-07-workflow.png"),animations="disabled")
+            # Offline is not falsely ready; no launch until a real health probe passes.
+            artifact_data.rename(unavailable);page.locator("#validate-draft").click()
+            expect(page.locator("#draft-status")).to_contain_text("host unavailable")
+            expect(page.locator("#run-draft")).to_be_disabled()
+            unavailable.rename(artifact_data);page.locator("#validate-draft").click()
+            expect(page.locator("#draft-status")).to_contain_text("all hosts ready")
+            page.locator("#run-draft").click();page.get_by_label("Normal execution").check();page.locator("#confirm-run").click()
+            expect(page.locator(".run-heading")).to_contain_text("needs reconciliation",timeout=15000)
+            expect(page.get_by_role("tab",name="Outcome")).to_have_attribute("aria-selected","true")
+            expect(page.locator(".outcome-title")).to_contain_text("Waiting for verification")
+            page.get_by_role("tab",name="Trajectory").click()
+            expect(page.locator(".map-node.uncertain")).to_have_count(1)
+            expect(page.locator(".timeline")).to_contain_text("host response lost or invalid; do not retry the effect")
+            records=list(artifact_data.glob("*.json"));assert len(records)==1
+            record=json.loads(records[0].read_text());assert record["artifact"]["content"]=="Release notes: approved text, version 0.7."
+            runid=record["request"]["run_id"];run_dir=studio_data/"runs"/runid
+            assert not (run_dir/"receipt.sqlite").exists()
+            # Restart with wrong instance: verification cannot substitute host.
+            identity.write_text(uuid.uuid4().hex)
+            page.get_by_role("button",name="Verify receipt & resume").click()
+            expect(page.locator("#toast")).to_contain_text("pinned hosts unavailable")
+            assert len(list(artifact_data.glob("*.json")))==1
+            identity.write_text(instance)
+            page.get_by_role("button",name="Verify receipt & resume").click()
+            expect(page.locator(".run-heading")).to_contain_text("3 / 3 operations settled",timeout=15000)
+            expect(page.locator(".map-node.settled")).to_have_count(3)
+            all_artifacts=[json.loads(x.read_text()) for x in artifact_data.glob("*.json")]
+            assert len(all_artifacts)==2 and {r["request"]["ticket"] for r in all_artifacts}=={1,3}
+            with sqlite3.connect(run_dir/"receipt.sqlite") as db:assert db.execute("select ticket from receipts").fetchall()==[(2,)]
+            page.locator(".map-node[data-task=publish-note]").click()
+            expect(page.locator("#inspect-content")).to_contain_text("Pinned application host")
+            expect(page.locator("#inspect-content")).to_contain_text("Artifact notebook")
+            page.locator("#view").evaluate("el=>el.scrollTop=0")
+            page.wait_for_timeout(4000)
+            page.screenshot(path=str(ROOT/"evidence/studio-07-recovered.png"),animations="disabled")
+            # Mobile layout uses top-to-bottom graph rather than clipped desktop canvas.
+            mobile=browser.new_page(viewport={"width":390,"height":900},is_mobile=True,device_scale_factor=1)
+            mobile.goto("http://127.0.0.1:8791")
+            expect(mobile.locator("#draft-status")).to_contain_text("Preflight passed")
+            mobile.locator("#open-side").click()
+            mobile.locator("#workflow-nav").get_by_text("Publish & audit artifact",exact=True).click()
+            expect(mobile.locator("#draft-status")).to_contain_text("all hosts ready")
+            mobile.get_by_role("tab",name="Workflow").click()
+            points=mobile.locator(".map-node").evaluate_all("ns=>ns.map(n=>({x:n.offsetLeft,y:n.offsetTop}))")
+            assert len(set(p["x"] for p in points))==1 and len(set(p["y"] for p in points))==3
+            assert mobile.evaluate("document.documentElement.scrollWidth<=innerWidth")
+            mobile.screenshot(path=str(ROOT/"evidence/studio-07-mobile.png"),animations="disabled")
+            assert not errors,errors
+            browser.close()
+    finally:
+        for proc in reversed(processes):
+            if proc.poll() is None:proc.terminate();proc.wait(timeout=5)
+print("Studio external host PASS: healthy exact binding, offline refusal, native graph, pinned identity mismatch refusal, real adapter exits after commit, artifact and SQLite recovery, no duplicates.")

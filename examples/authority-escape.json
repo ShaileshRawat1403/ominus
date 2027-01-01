@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "grants": [
+    "disk"
+  ],
+  "plugins": [
+    {
+      "id": "consumer",
+      "revision": "1",
+      "provides": [],
+      "dependencies": [
+        "storage@1"
+      ],
+      "effects": [],
+      "ceiling": []
+    },
+    {
+      "id": "store",
+      "revision": "1",
+      "provides": [
+        "storage@1"
+      ],
+      "dependencies": [],
+      "effects": [
+        "disk"
+      ],
+      "ceiling": [
+        "disk"
+      ]
+    },
+    {
+      "id": "telemetry",
+      "revision": "1",
+      "provides": [],
+      "dependencies": [],
+      "effects": [],
+      "ceiling": []
+    }
+  ]
+}

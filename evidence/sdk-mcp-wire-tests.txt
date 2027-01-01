@@ -1,0 +1,1 @@
+MCP wire conformance smoke PASS: modern discovery/version rejection, legacy initialize, four read-only tools, native preflight, unregistered tool/path rejection.

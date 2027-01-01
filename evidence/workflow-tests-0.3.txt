@@ -1,0 +1,1 @@
+durable workflow: preflight, deterministic order, real SQLite effect, SIGKILL before/after effect, explicit reconciliation, no duplicate effects, concurrent lock, stale/malformed settlement, terminal replay, corrupt history PASS

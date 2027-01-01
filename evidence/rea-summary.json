@@ -1,0 +1,101 @@
+{
+  "tool": "rea-agents 7.2.0",
+  "reference": "deepseek-ai/deepseek-harness",
+  "revision": "c66d0951286d8351e85186dc50d660ae2703ba4c",
+  "analyses": [
+    {
+      "subject": "vendor/cordis/src",
+      "artifact_sha256": "d8828d11b392dd0785b7e0fe9aacf525638af5b293ae8ab7c50fef79ee652e8a",
+      "parent_evidence_id": "ev_2f44b9e3cc0a1598c3f2a296e67f130344599e243955cf7349c006b437d1ab5c",
+      "parent_digest": "2f44b9e3cc0a1598c3f2a296e67f130344599e243955cf7349c006b437d1ab5c",
+      "view_digest": "6a656b4087f6a8bb7cfbdeb6359e72d340bd5edab7f9bbc8748d8769037d8d90",
+      "statistics": {
+        "relevant_files": 9,
+        "nested_asar_containers": 0,
+        "text_bytes_read": 114158,
+        "invalid_utf8_files": 0,
+        "parsed_javascript_files": 9,
+        "skipped_javascript_files": 0,
+        "visited_ast_nodes": 13156,
+        "findings": 201,
+        "modules": 0,
+        "parse_failures": 0
+      },
+      "coverage": {
+        "status": "complete-within-view",
+        "examined": 40,
+        "total": 40,
+        "next_offset": null,
+        "exhausted": true
+      },
+      "limitations": [
+        "Alias selection expansion was conservatively bounded (maximum 512 additional selector states); selected paths remain unknown. Semantic alias-selections budget reached: semantic_precision.alias_selections=512 additional selector states (default 512). Increase semantic_precision.alias_selections on the next analysis call (analyze_javascript_application or analyze_web_bundle); no REA restart is required. Worker memory, transfer and graph-retention limits remain independent. Cyclic or unsupported evaluations remain unknown regardless of budget.",
+        "Boundary extraction covers unshadowed JSON/global coercions plus parse and validation method candidates.",
+        "Child-process extraction covers asynchronous node:child_process creation, literal argv/env/stdio options, exit/error listeners, and kill signals.",
+        "CommonJS and ESM binding relationships were recovered from inert syntax and resolved only within the inventoried artifact container.",
+        "Configuration extraction covers process.env, process.argv, node:fs reads, and direct logical defaults.",
+        "Event extraction covers EventEmitter-style literal registrations, removals, and dispatch candidates; dynamic names remain unknown.",
+        "Function fingerprints are static candidates; equal digests can remain ambiguous and do not prove behavioral equivalence.",
+        "Graph coverage is incomplete; unavailable facts remain explicit and must not be read as absence.",
+        "JavaScript and HTML were parsed as inert text; bundle bootstrap code was never executed.",
+        "Local data flow does not claim control-flow-sensitive reaching definitions or arbitrary dynamic property resolution.",
+        "Promise ownership covers explicit unshadowed Promise construction, static factories, aggregation, chaining, and await syntax only.",
+        "Request extraction covers fetch, WebSocket, node:http/node:https construction, direct option fields, and exact local response consumers.",
+        "Resource extraction covers built-in filesystem/network acquisition and exact local close/destroy/end handles.",
+        "Static imports, entrypoints, workers, endpoints, and storage relationships do not prove runtime execution.",
+        "Static paths and relationships may remain unresolved when expressions are dynamic or obfuscated.",
+        "The semantic graph contains static syntax observations and conservative relationship candidates; it does not claim runtime execution.",
+        "Timer extraction covers global or node:timers scheduling and exact local-handle cancellation.",
+        "Webpack/Rspack factories were recovered from AST literals; REA did not invoke push handlers or bundle bootstrap code."
+      ]
+    },
+    {
+      "subject": "packages/boot/app-boot",
+      "artifact_sha256": "fd4dbc8ad4fe523fbd7f06438654c93d15b7d36d6428458638bd121a7223af71",
+      "parent_evidence_id": "ev_7e2fb0a6ce012c922651369524a7669b0d4d11110166861f97a738dd9bbe9d2f",
+      "parent_digest": "7e2fb0a6ce012c922651369524a7669b0d4d11110166861f97a738dd9bbe9d2f",
+      "view_digest": "69451d2b6fd1191628caebb74e423df6714fd5595fe4fe20c50a88892e1fb3c7",
+      "statistics": {
+        "relevant_files": 53,
+        "nested_asar_containers": 0,
+        "text_bytes_read": 893826,
+        "invalid_utf8_files": 0,
+        "parsed_javascript_files": 51,
+        "skipped_javascript_files": 0,
+        "visited_ast_nodes": 121836,
+        "findings": 1447,
+        "modules": 0,
+        "parse_failures": 0
+      },
+      "coverage": {
+        "status": "complete-within-view",
+        "examined": 583,
+        "total": 583,
+        "next_offset": null,
+        "exhausted": true
+      },
+      "limitations": [
+        "Boundary extraction covers unshadowed JSON/global coercions plus parse and validation method candidates.",
+        "Child-process extraction covers asynchronous node:child_process creation, literal argv/env/stdio options, exit/error listeners, and kill signals.",
+        "CommonJS and ESM binding relationships were recovered from inert syntax and resolved only within the inventoried artifact container.",
+        "Configuration extraction covers process.env, process.argv, node:fs reads, and direct logical defaults.",
+        "Event extraction covers EventEmitter-style literal registrations, removals, and dispatch candidates; dynamic names remain unknown.",
+        "Function fingerprints are static candidates; equal digests can remain ambiguous and do not prove behavioral equivalence.",
+        "Graph coverage is incomplete; unavailable facts remain explicit and must not be read as absence.",
+        "JavaScript and HTML were parsed as inert text; bundle bootstrap code was never executed.",
+        "Local data flow does not claim control-flow-sensitive reaching definitions or arbitrary dynamic property resolution.",
+        "Promise ownership covers explicit unshadowed Promise construction, static factories, aggregation, chaining, and await syntax only.",
+        "Request extraction covers fetch, WebSocket, node:http/node:https construction, direct option fields, and exact local response consumers.",
+        "Resource extraction covers built-in filesystem/network acquisition and exact local close/destroy/end handles.",
+        "Static imports, entrypoints, workers, endpoints, and storage relationships do not prove runtime execution.",
+        "Static paths and relationships may remain unresolved when expressions are dynamic or obfuscated.",
+        "The semantic graph contains static syntax observations and conservative relationship candidates; it does not claim runtime execution.",
+        "Timer extraction covers global or node:timers scheduling and exact local-handle cancellation.",
+        "Webpack/Rspack factories were recovered from AST literals; REA did not invoke push handlers or bundle bootstrap code.",
+        "tests/profile-resolution.spec.ts: Resource constraint during analyze_javascript_application: Semantic graph for tests/profile-resolution.spec.ts exceeds the parent's remaining result budget; static and module facts were retained",
+        "tests/schemastery-json-schema.spec.ts: Resource constraint during analyze_javascript_application: Semantic graph for tests/schemastery-json-schema.spec.ts exceeds the parent's remaining result budget; static and module facts were retained",
+        "tests/user-patches.spec.ts: Resource constraint during analyze_javascript_application: Semantic graph for tests/user-patches.spec.ts exceeds the parent's remaining result budget; static and module facts were retained"
+      ]
+    }
+  ]
+}

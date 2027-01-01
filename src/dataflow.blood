@@ -1,0 +1,66 @@
+namespace ominus.core
+
+// Each field can be supplied exactly once: literal or direct dependency.
+// A producer's required output must be accepted by the target field.
+priv fn valid_bindings(w: Workflow, task: WorkTask, method: MethodContract, c: MethodContracts, bindings: Vec<InputBinding>) -> bool {
+    if bindings.len() == 0 || bindings.len() > 32 { return false }
+    let used: Vec<str> = []
+    for b in bindings {
+        if contains(used,b.input) || b.task == task.id || !contains(task.after,b.task) { return false }
+        let .Some(target) = field_for(method.input,b.input) else { return false }
+        let .Some(source_task) = find_task(w,b.task) else { return false }
+        let .Some(source_method) = method_for(c,source_task.service,source_task.verb) else { return false }
+        let .Some(source) = field_for(source_method.output,b.output) else { return false }
+        if !source.required || source.kind != target.kind || source.max_bytes > target.max_bytes { return false }
+        used.push(b.input.clone())
+    }
+    let literals: Vec<FieldRule> = []
+    for f in method.input.fields {
+        if !contains(used,f.name) { literals.push(f.clone()) }
+    }
+    validate_json(ShapeContract { fields: literals },task.payload)
+}
+
+// Plan requests are templates. Only the journal interpreter can resolve a
+// concrete dispatch request, using definitive prior settlements in ticket order.
+// Reconstruct exact bytes on every inspection, including after a restart.
+priv fn resolve_input(w: Workflow, template: WorkEffect, outputs: Vec<WorkSettlement>, plan: WorkPlan) -> Option<WorkEffect> {
+    let .Some(task) = find_task(w,template.task) else { return .None }
+    let .Some(bindings) = task.bindings else { return .Some(template.clone()) }
+    let .Some(c) = w.contracts else { return .None }
+    let .Some(method) = method_for(c,task.service,task.verb) else { return .None }
+    let literal = try { std.json.Value.parse(task.payload)? } catch { std.json.Bad { .. } => { return .None } }
+    let payload = "{"
+    let first = true
+    for f in method.input.fields {
+        let value: Option<str> = .None
+        let bound = false
+        for b in bindings {
+            if b.input != f.name { continue }
+            bound = true
+            for req in plan.requests {
+                if req.task != b.task { continue }
+                if req.ticket == 0 || req.ticket > outputs.len() || req.ticket >= template.ticket { return .None }
+                let confirmed = outputs[req.ticket-1]
+                if confirmed.outcome != "ok" || confirmed.ticket != req.ticket || confirmed.run_id != template.run_id { return .None }
+                let received = try { std.json.Value.parse(confirmed.observed)? } catch { std.json.Bad { .. } => { return .None } }
+                let .Some(v) = received.get_view(b.output) else { return .None }
+                value = .Some(v.clone().encode())
+            }
+        }
+        if !bound {
+            if literal.get_view(f.name) is .Some(v) { value = .Some(v.clone().encode()) }
+        }
+        if value is .Some(encoded) {
+            if !first { payload = "${payload}," }
+            payload = "${payload}${std.json.encode(f.name)}:${encoded}"
+            first = false
+            if payload.len() >= 4096 { return .None }
+        } else if bound || f.required { return .None }
+    }
+    payload = "${payload}}"
+    if !validate_json(method.input,payload) { return .None }
+    let result = template.clone()
+    result.payload = payload
+    .Some(result)
+}

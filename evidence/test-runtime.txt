@@ -1,0 +1,4 @@
+composition: 12 directed cases + 192 DAG/permutation/replacement oracle checks PASS
+live lifecycle: Python/Node worker boot, replacement, preserved observer PID, invalid preflight, rollback on start/stop failures, stale/unknown/malformed settlements, rollback failure PASS
+profile: compositional overlays, provider override, monotonic grants and invalid edits PASS
+graph exhaustive: all 512 directed three-node graphs (including self-cycles) checked against permutation oracle PASS

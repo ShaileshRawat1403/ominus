@@ -1,0 +1,73 @@
+{
+  "base": {
+    "schema": 1,
+    "grants": [
+      "disk"
+    ],
+    "plugins": []
+  },
+  "overlays": [
+    {
+      "name": "plugin-bundle",
+      "remove": [],
+      "upsert": [
+        {
+          "id": "consumer",
+          "revision": "1",
+          "provides": [],
+          "dependencies": [
+            "storage@1"
+          ],
+          "effects": [],
+          "ceiling": [
+            "disk"
+          ]
+        },
+        {
+          "id": "store",
+          "revision": "1",
+          "provides": [
+            "storage@1"
+          ],
+          "dependencies": [],
+          "effects": [
+            "disk"
+          ],
+          "ceiling": [
+            "disk"
+          ]
+        },
+        {
+          "id": "telemetry",
+          "revision": "1",
+          "provides": [],
+          "dependencies": [],
+          "effects": [],
+          "ceiling": []
+        }
+      ],
+      "restrict": null
+    },
+    {
+      "name": "replace-store",
+      "remove": [],
+      "upsert": [
+        {
+          "id": "store",
+          "revision": "2",
+          "provides": [
+            "storage@1"
+          ],
+          "dependencies": [],
+          "effects": [
+            "disk"
+          ],
+          "ceiling": [
+            "disk"
+          ]
+        }
+      ],
+      "restrict": null
+    }
+  ]
+}

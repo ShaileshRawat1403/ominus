@@ -1,0 +1,47 @@
+namespace ominus.core
+
+// The core protocol has no client-language or product-specific vocabulary.
+// Optional fields are represented explicitly as null in protocol v1.
+@derive(std.Json, Eq)
+pub struct Request {
+    pub version: u64,
+    pub id: str,
+    pub op: str,
+    pub target: Manifest,
+    pub previous: Option<Manifest>,
+}
+@derive(std.Json, Eq)
+pub struct Reply {
+    pub version: u64,
+    pub id: str,
+    pub ok: bool,
+    pub plan: Option<Plan>,
+    pub change: Option<Change>,
+    pub error: str,
+}
+priv fn failed(id: str, reason: str) -> Reply {
+    Reply { version: 1, id: id.clone(), ok: false, plan: .None, change: .None, error: reason.clone() }
+}
+pub fn dispatch(req: Request) -> Reply {
+    if req.version != 1 || req.id.len() == 0 || req.id.len() > 128 {
+        return failed(req.id, "unsupported_protocol_or_id")
+    }
+    if req.op == "compose" && req.previous.is_none() {
+        let plan = compose(req.target)
+        return Reply { version: 1, id: req.id.clone(), ok: plan.ok, plan: .Some(plan), change: .None, error: "" }
+    }
+    if req.op == "reconcile" {
+        let .Some(old) = req.previous else { return failed(req.id, "previous_required") }
+        let change = reconcile(old, req.target)
+        return Reply { version: 1, id: req.id.clone(), ok: change.ok, plan: .None, change: .Some(change), error: "" }
+    }
+    failed(req.id, "unknown_operation_or_fields")
+}
+
+pub fn serve_once() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let line = std.sys.Stdio.read_all_bytes(1048576)?.to_str()?
+    let request = std.json.decode<Request>(line)?
+    let reply = dispatch(request)
+    std.sys.Stdio.write_out("${std.json.encode(reply)}\n")?
+    0u8
+}

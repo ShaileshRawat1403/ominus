@@ -1,0 +1,1 @@
+Studio restart PASS: real saved workspace, lost acknowledgement retained after process restart, verified recovery without duplicate writes, origin/token and path guards.

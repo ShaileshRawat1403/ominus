@@ -1,0 +1,35 @@
+namespace ominus.core
+
+priv fn rule(name: str, kind: str, required: bool, max_bytes: u64) -> FieldRule {
+    FieldRule { name: name.clone(), kind: kind.clone(), required, max_bytes }
+}
+priv fn shape(fields: Vec<FieldRule>) -> ShapeContract { ShapeContract { fields: fields.clone() } }
+priv fn catalog(input: ShapeContract, output: ShapeContract) -> MethodContracts {
+    MethodContracts { schema: 1, id: "typed@1", methods: [
+        MethodContract { service: "ledger@1", verb: "append", effect: "ledger.write", input: input.clone(), output: output.clone() },
+    ] }
+}
+test "closed typed objects reject wrong, duplicate and undeclared fields" {
+    let schema = shape([rule("value","u64",true,0),rule("note","string",false,3)])
+    assert validate_json(schema,"{\"value\":12}")
+    assert validate_json(schema,"{\"note\":\"ok\",\"value\":0}")
+    assert !validate_json(schema,"{\"value\":1.0}")
+    assert !validate_json(schema,"{\"value\":-1}")
+    assert !validate_json(schema,"{\"value\":1,\"value\":2}")
+    assert !validate_json(schema,"{\"value\":1,\"extra\":true}")
+    assert !validate_json(schema,"{\"note\":\"ok\"}")
+    assert !validate_json(schema,"{\"value\":1,\"note\":\"long\"}")
+}
+test "compatible provider broadens input and narrows output" {
+    let old = catalog(shape([rule("value","u64",true,0)]),shape([rule("receipt","string",false,32)]))
+    let target = catalog(shape([rule("value","u64",true,0),rule("note","string",false,10)]),shape([rule("receipt","string",true,16)]))
+    assert compatible(old,target).ok
+    assert !compatible(target,old).ok
+}
+test "capability verb effect cannot change invisibly under replacement" {
+    let old = catalog(shape([]),shape([]))
+    let target = old.clone()
+    target.methods[0].effect = "network.write"
+    let result = compatible(old,target)
+    assert !result.ok && result.errors[0].code == "effect_changed"
+}

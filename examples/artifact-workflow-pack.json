@@ -1,0 +1,145 @@
+{
+  "format": "ominus-workflow-pack-v1",
+  "name": "Publish & audit artifact",
+  "profile_name": "Two application hosts",
+  "profile": {
+    "schema": 1,
+    "grants": [
+      "ledger.write",
+      "artifact.write"
+    ],
+    "plugins": [
+      {
+        "id": "processor",
+        "revision": "1",
+        "provides": [],
+        "dependencies": [
+          "ledger@1",
+          "artifact@1"
+        ],
+        "effects": [],
+        "ceiling": [
+          "ledger.write",
+          "artifact.write"
+        ]
+      },
+      {
+        "id": "ledger",
+        "revision": "1",
+        "provides": [
+          "ledger@1"
+        ],
+        "dependencies": [],
+        "effects": [
+          "ledger.write"
+        ],
+        "ceiling": [
+          "ledger.write"
+        ]
+      },
+      {
+        "id": "artifact-notebook",
+        "revision": "1",
+        "provides": [
+          "artifact@1"
+        ],
+        "dependencies": [],
+        "effects": [
+          "artifact.write"
+        ],
+        "ceiling": [
+          "artifact.write"
+        ]
+      }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "publish-note",
+      "caller": "processor",
+      "service": "artifact@1",
+      "effect": "artifact.write",
+      "verb": "publish",
+      "payload": "{\"value\": \"Release notes: approved text, version 0.7.\"}",
+      "after": []
+    },
+    {
+      "id": "audit-publication",
+      "caller": "processor",
+      "service": "ledger@1",
+      "effect": "ledger.write",
+      "verb": "append",
+      "payload": "{\"value\": \"Published release notes to artifact notebook.\"}",
+      "after": [
+        "publish-note"
+      ]
+    },
+    {
+      "id": "archive-summary",
+      "caller": "processor",
+      "service": "artifact@1",
+      "effect": "artifact.write",
+      "verb": "publish",
+      "payload": "{\"value\": \"Archive summary: publication audited.\"}",
+      "after": [
+        "audit-publication"
+      ]
+    }
+  ],
+  "contracts": {
+    "schema": 1,
+    "id": "artifact-pack@1",
+    "methods": [
+      {
+        "service": "ledger@1",
+        "verb": "append",
+        "effect": "ledger.write",
+        "input": {
+          "fields": [
+            {
+              "name": "value",
+              "kind": "string",
+              "required": true,
+              "max_bytes": 64
+            }
+          ]
+        },
+        "output": {
+          "fields": [
+            {
+              "name": "receipt",
+              "kind": "string",
+              "required": true,
+              "max_bytes": 64
+            }
+          ]
+        }
+      },
+      {
+        "service": "artifact@1",
+        "verb": "publish",
+        "effect": "artifact.write",
+        "input": {
+          "fields": [
+            {
+              "name": "value",
+              "kind": "string",
+              "required": true,
+              "max_bytes": 512
+            }
+          ]
+        },
+        "output": {
+          "fields": [
+            {
+              "name": "receipt",
+              "kind": "string",
+              "required": true,
+              "max_bytes": 64
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "run_id": "typed-lab",
+  "profile": {
+    "schema": 1,
+    "grants": [
+      "ledger.write"
+    ],
+    "plugins": [
+      {
+        "id": "processor",
+        "revision": "1",
+        "provides": [],
+        "dependencies": [
+          "ledger@1"
+        ],
+        "effects": [],
+        "ceiling": [
+          "ledger.write"
+        ]
+      },
+      {
+        "id": "ledger",
+        "revision": "1",
+        "provides": [
+          "ledger@1"
+        ],
+        "dependencies": [],
+        "effects": [
+          "ledger.write"
+        ],
+        "ceiling": [
+          "ledger.write"
+        ]
+      }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "publish",
+      "caller": "processor",
+      "service": "ledger@1",
+      "effect": "ledger.write",
+      "verb": "append",
+      "payload": "{\"value\": \"order-event\"}",
+      "after": [
+        "validate"
+      ]
+    },
+    {
+      "id": "validate",
+      "caller": "processor",
+      "service": "ledger@1",
+      "effect": "ledger.write",
+      "verb": "append",
+      "payload": "{\"value\": \"validation-event\"}",
+      "after": [
+        "prepare"
+      ]
+    },
+    {
+      "id": "prepare",
+      "caller": "processor",
+      "service": "ledger@1",
+      "effect": "ledger.write",
+      "verb": "append",
+      "payload": "{\"value\": \"request-event\"}",
+      "after": []
+    }
+  ],
+  "contracts": {
+    "schema": 1,
+    "id": "ledger-spec@1",
+    "methods": [
+      {
+        "service": "ledger@1",
+        "verb": "append",
+        "effect": "ledger.write",
+        "input": {
+          "fields": [
+            {
+              "name": "value",
+              "kind": "string",
+              "required": true,
+              "max_bytes": 64
+            }
+          ]
+        },
+        "output": {
+          "fields": [
+            {
+              "name": "receipt",
+              "kind": "string",
+              "required": true,
+              "max_bytes": 64
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,3 @@
+contract inclusion: 98 finite independent input/output variance checks PASS
+method preflight: schema, duplicate keys, unknown fields, unregistered verbs and effect substitution PASS
+nonconforming success: real committed external effect halted, invalid attestation rejected, verified typed receipt resumed with no duplicate effects PASS

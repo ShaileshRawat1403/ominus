@@ -1,0 +1,43 @@
+namespace ominus.core
+
+priv fn bound_work() -> Workflow {
+    let w = example_work()
+    w.schema = 2
+    w.tasks[0].payload = "{}"
+    w.tasks[0].bindings = .Some([InputBinding { input: "value", task: "first", output: "receipt" }])
+    w.tasks[1].payload = "{\"value\":\"origin\"}"
+    w.contracts = .Some(MethodContracts { schema: 1, id: "flow@1", methods: [
+        MethodContract { service: "service@1", verb: "put", effect: "record",
+            input: ShapeContract { fields: [FieldRule { name: "value", kind: "string", required: true, max_bytes: 64 }] },
+            output: ShapeContract { fields: [FieldRule { name: "receipt", kind: "string", required: true, max_bytes: 64 }] } },
+    ] })
+    w
+}
+test "verified outputs become exact native dispatch payloads only after settlement" {
+    let w = bound_work()
+    let p = work_plan(w)
+    assert p.ok && p.deferred_tasks == ["second"]
+    let req = p.requests[0].clone()
+    let j = WorkJournal { schema: 1, workflow: w.clone(), records: [
+        WorkRecord { kind: "intent", request: req.clone(), settlement: .None },
+        WorkRecord { kind: "settled", request: req.clone(), settlement: .Some(WorkSettlement { run_id: w.run_id.clone(), ticket: 1, outcome: "unknown", observed: "lost" }) },
+    ] }
+    let unknown = inspect_work(j)
+    assert unknown.status == "needs_reconciliation" && unknown.next.is_none()
+    let .Some(recovered) = resolve_work(j,WorkSettlement { run_id: w.run_id.clone(), ticket: 1, outcome: "ok", observed: "{\"receipt\":\"verified\"}" }) else { assert false; return }
+    let next = inspect_work(recovered)
+    let .Some(resolved) = next.next else { assert false; return }
+    assert resolved.payload == "{\"value\":\"verified\"}"
+    recovered.records.push(WorkRecord { kind: "intent", request: p.requests[1].clone(), settlement: .None })
+    assert inspect_work(recovered).status == "invalid_journal"
+    recovered.records[3].request = resolved
+    assert inspect_work(recovered).status == "needs_reconciliation"
+}
+test "typed dataflow refuses a hidden dependency or literal collision" {
+    let w = bound_work()
+    w.tasks[0].after = []
+    assert !work_plan(w).ok
+    w.tasks[0].after = ["first"]
+    w.tasks[0].payload = "{\"value\":\"override\"}"
+    assert !work_plan(w).ok
+}

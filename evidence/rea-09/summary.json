@@ -1,0 +1,87 @@
+{
+  "tool": "REA 7.2.0",
+  "reference": "deepseek-ai/deepseek-harness",
+  "revision": "c66d0951286d8351e85186dc50d660ae2703ba4c",
+  "scopes": [
+    {
+      "scope": "packages/client/ui-settings-general/src",
+      "statistics": {
+        "relevant_files": 22,
+        "nested_asar_containers": 0,
+        "text_bytes_read": 130911,
+        "invalid_utf8_files": 0,
+        "parsed_javascript_files": 22,
+        "skipped_javascript_files": 0,
+        "visited_ast_nodes": 11360,
+        "findings": 322,
+        "modules": 0,
+        "parse_failures": 0
+      },
+      "root_artifact_sha256": "9a4bab14dabbdc69ceaa8b53f337a5fec5c259cb165572ff9fbfd3f1065ed60b"
+    },
+    {
+      "scope": "packages/client/ui-settings-models/src",
+      "statistics": {
+        "relevant_files": 34,
+        "nested_asar_containers": 0,
+        "text_bytes_read": 390498,
+        "invalid_utf8_files": 0,
+        "parsed_javascript_files": 34,
+        "skipped_javascript_files": 0,
+        "visited_ast_nodes": 36889,
+        "findings": 565,
+        "modules": 0,
+        "parse_failures": 0
+      },
+      "root_artifact_sha256": "dd796dbb590ed4d395654c53847349ae34638e87ef0f110f0c00729b309d3022"
+    },
+    {
+      "scope": "packages/client/ui-settings-shell/src",
+      "statistics": {
+        "relevant_files": 6,
+        "nested_asar_containers": 0,
+        "text_bytes_read": 17717,
+        "invalid_utf8_files": 0,
+        "parsed_javascript_files": 6,
+        "skipped_javascript_files": 0,
+        "visited_ast_nodes": 1343,
+        "findings": 69,
+        "modules": 0,
+        "parse_failures": 0
+      },
+      "root_artifact_sha256": "929594e5b7f4f84138b6a60728e0c81e8784d157db26e865043d85693706b8ef"
+    },
+    {
+      "scope": "OMINUS Studio static",
+      "statistics": {
+        "relevant_files": 2,
+        "nested_asar_containers": 0,
+        "text_bytes_read": 77176,
+        "invalid_utf8_files": 0,
+        "parsed_javascript_files": 1,
+        "skipped_javascript_files": 0,
+        "visited_ast_nodes": 15847,
+        "findings": 10,
+        "modules": 0,
+        "parse_failures": 0
+      },
+      "root_artifact_sha256": "041c2828fd14769a18f5e9f573f8d99fcbf25ec9f5e1c580917eadfc8eb55508"
+    }
+  ],
+  "interpretation": "Static analysis only. No reference runtime executed. Findings are static observations, not defect counts. Source files and reference assets were not copied.",
+  "manual_review": [
+    "SettingsRoot: one settings entry point, persistent category rail, explicit current section and keyboard shortcut",
+    "GeneralGroup: settings grouped by semantic role",
+    "ProviderEditor/EditorFooter: explicit draft/submit/cancel boundaries and disabled states while submitting",
+    "FoldSection: progressive disclosure; mounted content preserves drafts when folded",
+    "ShellCard: settings-specific reusable material"
+  ],
+  "implementation": [
+    "Single Settings entry in workspace nav, dedicated responsive category rail, contextually available inspector",
+    "General appearance and motion preferences persist in browser; no effect on native authority",
+    "Profile name/grants inline, explicit grant chips and native validation; individual extension editor on demand",
+    "Contract result before raw catalog editors; actual native compatibility result, no provider replacement",
+    "Fault injection hidden in explicit advanced testing disclosure and reset on reopening launch",
+    "Prevent late polling response from replacing another visible workspace view"
+  ]
+}

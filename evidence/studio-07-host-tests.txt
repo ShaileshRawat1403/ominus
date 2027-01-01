@@ -1,0 +1,1 @@
+Studio external host PASS: healthy exact binding, offline refusal, native graph, pinned identity mismatch refusal, real adapter exits after commit, artifact and SQLite recovery, no duplicates.

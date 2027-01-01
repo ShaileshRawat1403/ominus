@@ -1,0 +1,1 @@
+Host transport PASS: explicit argv, one bounded JSON response, wrong identity, malformed, oversized, multiple frames, exit and deadline refusal.

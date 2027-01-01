@@ -1,0 +1,2 @@
+Blood 0.0.28 / Clang 19.1.7 native tests:
+5 executed, 5 passed, 0 failed.

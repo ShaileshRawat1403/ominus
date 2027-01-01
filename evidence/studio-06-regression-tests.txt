@@ -1,0 +1,1 @@
+Studio browser PASS: typed no-JSON editing, persistent workflow and run history, real lost-effect recovery, profile/extension editor, contract diff, command palette, light/mobile UI.

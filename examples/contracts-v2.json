@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "id": "ledger-spec@2",
+  "methods": [
+    {
+      "service": "ledger@1",
+      "verb": "append",
+      "effect": "ledger.write",
+      "input": {
+        "fields": [
+          {
+            "name": "value",
+            "kind": "string",
+            "required": true,
+            "max_bytes": 64
+          },
+          {
+            "name": "note",
+            "kind": "boolean",
+            "required": false,
+            "max_bytes": 0
+          }
+        ]
+      },
+      "output": {
+        "fields": [
+          {
+            "name": "receipt",
+            "kind": "string",
+            "required": true,
+            "max_bytes": 32
+          }
+        ]
+      }
+    }
+  ]
+}

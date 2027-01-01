@@ -1,0 +1,159 @@
+{
+  "format": "ominus-workflow-pack-v2",
+  "name": "Verified receipt chain",
+  "profile_name": "Two application hosts",
+  "profile": {
+    "schema": 1,
+    "grants": [
+      "ledger.write",
+      "artifact.write"
+    ],
+    "plugins": [
+      {
+        "id": "processor",
+        "revision": "1",
+        "provides": [],
+        "dependencies": [
+          "ledger@1",
+          "artifact@1"
+        ],
+        "effects": [],
+        "ceiling": [
+          "ledger.write",
+          "artifact.write"
+        ]
+      },
+      {
+        "id": "ledger",
+        "revision": "1",
+        "provides": [
+          "ledger@1"
+        ],
+        "dependencies": [],
+        "effects": [
+          "ledger.write"
+        ],
+        "ceiling": [
+          "ledger.write"
+        ]
+      },
+      {
+        "id": "artifact-notebook",
+        "revision": "1",
+        "provides": [
+          "artifact@1"
+        ],
+        "dependencies": [],
+        "effects": [
+          "artifact.write"
+        ],
+        "ceiling": [
+          "artifact.write"
+        ]
+      }
+    ]
+  },
+  "tasks": [
+    {
+      "id": "publish-note",
+      "caller": "processor",
+      "service": "artifact@1",
+      "effect": "artifact.write",
+      "verb": "publish",
+      "payload": "{\"value\": \"This notebook entry is the source of a verified cross-application receipt chain.\"}",
+      "after": []
+    },
+    {
+      "id": "audit-publication",
+      "caller": "processor",
+      "service": "ledger@1",
+      "effect": "ledger.write",
+      "verb": "append",
+      "payload": "{}",
+      "after": [
+        "publish-note"
+      ],
+      "bindings": [
+        {
+          "input": "value",
+          "task": "publish-note",
+          "output": "receipt"
+        }
+      ]
+    },
+    {
+      "id": "archive-summary",
+      "caller": "processor",
+      "service": "artifact@1",
+      "effect": "artifact.write",
+      "verb": "publish",
+      "payload": "{}",
+      "after": [
+        "audit-publication"
+      ],
+      "bindings": [
+        {
+          "input": "value",
+          "task": "audit-publication",
+          "output": "receipt"
+        }
+      ]
+    }
+  ],
+  "contracts": {
+    "schema": 1,
+    "id": "artifact-pack@1",
+    "methods": [
+      {
+        "service": "ledger@1",
+        "verb": "append",
+        "effect": "ledger.write",
+        "input": {
+          "fields": [
+            {
+              "name": "value",
+              "kind": "string",
+              "required": true,
+              "max_bytes": 64
+            }
+          ]
+        },
+        "output": {
+          "fields": [
+            {
+              "name": "receipt",
+              "kind": "string",
+              "required": true,
+              "max_bytes": 64
+            }
+          ]
+        }
+      },
+      {
+        "service": "artifact@1",
+        "verb": "publish",
+        "effect": "artifact.write",
+        "input": {
+          "fields": [
+            {
+              "name": "value",
+              "kind": "string",
+              "required": true,
+              "max_bytes": 512
+            }
+          ]
+        },
+        "output": {
+          "fields": [
+            {
+              "name": "receipt",
+              "kind": "string",
+              "required": true,
+              "max_bytes": 64
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

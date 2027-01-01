@@ -1,0 +1,3 @@
+composition.blood:143:13: advice lint[manual_for_else] (ominus.core.compose): manual search loop sets `ready` and breaks; use `for ... else` | fix: write `let ready = for ... { ... break false } else { true }`
+lifecycle.blood:68:5: advice lint[manual_for_else] (ominus.core.execute): manual search loop sets `failed` and breaks; use `for ... else` | fix: write `let failed = for ... { ... break true } else { false }`
+workflow.blood:91:13: advice lint[manual_for_else] (ominus.core.work_plan): manual search loop sets `ready` and breaks; use `for ... else` | fix: write `let ready = for ... { ... break false } else { true }`

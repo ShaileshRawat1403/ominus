@@ -1,0 +1,4 @@
+Studio restart PASS: real saved workspace, lost acknowledgement retained after process restart, verified recovery without duplicate writes, origin/token and path guards.
+Python SDK PASS: native planning/compatibility, registry exactness, real DB failure and explicit recovery, no duplicate effects.
+JavaScript SDK PASS: native planning, exact registry, real file effect lost response and typed receipt recovery, no duplicates.
+MCP wire conformance smoke PASS: modern discovery/version rejection, legacy initialize, four read-only tools, native preflight, unregistered tool/path rejection.
