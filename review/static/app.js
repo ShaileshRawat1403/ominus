@@ -1,5 +1,6 @@
 "use strict";
 const R=JSON.parse(document.getElementById("review-data").textContent);
+const G=JSON.parse(document.getElementById("governance-data").textContent);
 const $=id=>document.getElementById(id), main=$("main"), files=new Map(R.files.map(x=>[x.path,x])), layers=new Map(R.layers.map(x=>[x.id,x]));
 const fileLayer=new Map(R.layers.flatMap(l=>l.paths.map(p=>[p,l.id])));
 let state={view:"overview",layer:null,file:null,hunk:0,focusLine:null}, searchOpen=false;
@@ -23,9 +24,43 @@ function findingRow(f){const row=el("div","finding-row");const s=el("span","seve
 function checkRow(c){const required=R.native_input.required.includes(c.id);return add(el("div","check-row"),el("span","check-state "+c.status,c.status.toUpperCase()),add(el("div","finding-copy"),el("b","",c.id+" · "+(required?"required":"advisory")),el("p","",c.detail)))}
 function layerRow(l){const f=l.paths.map(p=>files.get(p));const b=button("","layer-row",()=>onLayer(l.id));const tags=el("div","layer-tags");tags.append(chip(l.paths.length+" "+(l.paths.length===1?"file":"files")));if(l.declared_context?.length)tags.append(chip("Declared reading order"));if(l.depends_on.length)tags.append(chip("After "+l.depends_on.map(x=>"L"+number(layers.get(x).number)).join(", ")));if(l.findings)tags.append(chip(l.findings+" findings","blocked"));
 return add(b,el("span","ordinal",number(l.number)),add(el("div",""),el("h3","",l.title),el("p","",reviewContext(l)),tags),add(countText(f),el("span","arrow","›")))}
+function gateLabel(){return ({stale_review:"Reviewed revision is stale",checks_blocked:"Required checks failed",coverage_incomplete:"Required evidence incomplete",approval_required:"Owner approval required",approved_at_observation:"Approved at observation",denied:"Native gate denied"})[G?.state]||"Not observed"}
+function gateStrip(){return add(el("div","attention-strip gov-strip"),el("span","attention-dot"+(G.state==="approved_at_observation"?" approved":"")),add(el("div",""),el("b","",gateLabel()),el("small","","Point-in-time · not live merge authority")),state.view==="governance"?chip("Recorded observation"):button("View decision","subtle",()=>navigate("governance")))}
+function governanceView(){
+  title("REVIEW / CONTROL","Review authority.", "An exact local observation, not a reusable merge token. The reviewed snapshot remains readable even after the target moves.");
+  main.append(gateStrip());
+  let dates=add(el("div","meta-row"),chip("Observed "+new Date(G.observed_at*1000).toLocaleString()),chip("Policy revision "+G.policy_epoch),chip(G.principal));main.append(dates);
+  function revCard(label,head,snap,report){return add(el("div","revision-card"),el("small","",label),el("strong","",head.slice(0,12)),el("p","","Snapshot "+snap.slice(0,16)),el("p","","Report "+report.slice(0,16)))}
+  main.append(sectionTitle("Snapshot binding",G.reviewed_report===G.current_report?"Exact evidence match":"Reviewed evidence differs from current"));
+  main.append(add(el("div","revision-grid"),revCard("REVIEWED",G.reviewed_head,G.reviewed_snapshot,G.reviewed_report),revCard("OBSERVED TARGET",G.current_head,G.current_snapshot,G.current_report)));
+  main.append(sectionTitle("Decision chain","Trusted local recapture → native readiness → owner gate"));
+  const panel=el("section","panel");
+  const decision=(n,label,detail,status)=>add(el("div","decision-row"),el("span","ordinal",n),add(el("div","finding-copy"),el("b","",label),el("p","",detail)),chip(status,status==="pass"?"ready":status==="fail"?"blocked":"incomplete"));
+  panel.append(decision("01","Snapshot and report",G.scope.mode+" · "+G.scope.base_ref+" → "+G.scope.head_ref,G.reviewed_report===G.current_report?"pass":"fail"));
+  panel.append(decision("02","Current required evidence",G.required.join(" · "),G.native_readiness==="ready_for_review"?"pass":G.native_readiness==="blocked"?"fail":"unknown"));
+  panel.append(decision("03","Native gate for observed target",G.native_gate.reason.replaceAll("_"," "),G.native_gate.status==="admitted"?"pass":"pending"));
+  panel.append(decision("04","Owner approval",G.revoked?"Revoked for this request":G.approval?"Expires "+new Date(G.approval.expires*1000).toLocaleString():"No matching current approval",G.state==="approved_at_observation"?"pass":G.revoked?"fail":"pending"));
+  main.append(panel);
+  if(G.historical_approval && G.reviewed_report!==G.current_report){
+    const h=G.historical_approval;
+    main.append(add(el("div","context-note"),el("label","","HISTORICAL APPROVAL · NOT VALID FOR CURRENT REVISION"),el("p","",h.approval.principal+" · policy revision "+h.policy_epoch+" · "+(h.revoked?"Revoked":"Original expiry "+new Date(h.approval.expires*1000).toLocaleString()+" · invalidated for current revision"))))
+  }
+  main.append(sectionTitle("Observed checks","From recapture; not caller claims"),add(el("section","panel"),...G.checks.map(c=>add(el("div","check-row"),el("span","check-state "+c.status,c.status.toUpperCase()),add(el("div","finding-copy"),el("b","",c.id+" · "+(G.required.includes(c.id)?"required":"advisory")),el("p","",c.detail))))));
+  const comp=G.comparison;
+  main.append(sectionTitle("Evidence since review","Exact source identity only"));
+  const comparePanel=el("section","panel");
+  for(const [label,list,detail] of [["Exact unchanged paths",comp.exact_unchanged_paths,"Same old/new Git blobs and analysis"],["Changed or new paths",comp.changed_or_new_paths,"Needs a new review"],["No longer in diff",comp.no_longer_in_diff,"Not an inferred resolution"]]){
+    comparePanel.append(add(el("div","decision-row"),el("span","ordinal",String(list.length)),add(el("div","finding-copy"),el("b","",label),el("p","",detail),...list.map(x=>el("p","mono",x)))))}
+  main.append(comparePanel);
+  for(const [label,list,sub] of [["Carried observations",comp.carried,"Uniquely matching exact unchanged source"],["New or changed observations",comp.observed,"No automatic approval carryover"],["Unmatched prior observations",comp.unmatched_prior,"Not proven resolved"]]){
+    if(!list.length)continue;main.append(sectionTitle(label,sub),add(el("section","panel"),...list.map(f=>add(el("div","decision-row"),el("span","severity "+f.severity,f.severity.toUpperCase()),add(el("div","finding-copy"),el("b","",f.rule),el("p","",f.path+(f.line==null?"":" : "+f.line)),el("p","",f.message))))))}
+  main.append(sectionTitle("Evidence receipt","Owner-local, unsigned"),add(el("div","panel panel-padding"),el("p","scope",G.receipt_digest),...G.limitations.map(x=>el("p","scope",x)),button("Download observation","button",exportGovernance)));
+}
+function exportGovernance(){const url=URL.createObjectURL(new Blob([JSON.stringify(G,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="ominus-review-observation-"+G.receipt_digest.slice(0,12)+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),100)}
 function overview(){
   title("PINNED CHANGE / REVIEW OVERVIEW","Understand the change.","Read the logical sequence first. Open exact changed lines only when a detail needs your attention.");
   add(main,add(el("div","meta-row"),readiness(),code(R.snapshot.base.slice(0,8)+" → "+R.snapshot.head.slice(0,8)),chip(R.snapshot.mode==="staged"?"Staged only":"Committed comparison"),chip("Snapshot "+R.snapshot_id.slice(0,12))));
+  if(G)main.append(gateStrip());
   const [a,d]=counts(R.files);
   const stat=(k,v,sub)=>add(el("div","stat"),el("small","",k),el("strong","",v),el("span","",sub));
   add(main,add(el("div","stats"),stat("CHANGE LAYERS",R.layers.length,"Logical reading order"),stat("FILES",R.files.length,"+"+a+" / −"+d+" lines"),stat("FINDINGS",R.findings.length,R.findings.filter(f=>f.severity==="blocking").length+" blocking")));
@@ -78,9 +113,9 @@ main.append(sectionTitle("Limits"),add(el("div","panel panel-padding"),...R.limi
 }
 function render(){
  $("crumb").textContent=state.view==="layer"?layers.get(state.layer).title:state.view[0].toUpperCase()+state.view.slice(1);$("repo-meta").replaceChildren(el("b","",R.repo_label),el("small","","HEAD "+R.snapshot.head.slice(0,12)));$("layer-count").textContent=number(R.layers.length);
- $("review-nav").replaceChildren(navItem("Overview","◉",state.view==="overview",()=>navigate("overview")),navItem("Findings","◇",state.view==="findings",()=>navigate("findings"),R.findings.length),navItem("Evidence","≡",state.view==="evidence",()=>navigate("evidence")));
+ $("review-nav").replaceChildren(navItem("Overview","◉",state.view==="overview",()=>navigate("overview")),navItem("Findings","◇",state.view==="findings",()=>navigate("findings"),R.findings.length),navItem("Evidence","≡",state.view==="evidence",()=>navigate("evidence")),...(G?[navItem("Control","⊖",state.view==="governance",()=>navigate("governance"))]:[]));
  $("layer-nav").replaceChildren(...R.layers.map(l=>navItem(l.title,number(l.number),state.view==="layer"&&state.layer===l.id,()=>onLayer(l.id),l.findings||undefined)));
- main.replaceChildren();if(state.view==="overview")overview();else if(state.view==="layer")layerView();else if(state.view==="findings")findingsView();else evidenceView();
+ main.replaceChildren();if(state.view==="overview")overview();else if(state.view==="layer")layerView();else if(state.view==="findings")findingsView();else if(state.view==="governance")governanceView();else evidenceView();
  $("footer").textContent="Snapshot "+R.snapshot_id.slice(0,16)+" · Evidence only · Freshness must be rechecked against Git before action.";
  $("rail").classList.remove("open");$("menu-btn").setAttribute("aria-expanded","false");
 }

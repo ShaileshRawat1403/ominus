@@ -1,5 +1,18 @@
 # OMINUS  /  O−
 
+## Review control (0.13 alpha)
+
+Owner-local, snapshot-bound approval on top of Explain. The trusted host
+re-captures live Git refs or staged index, re-evaluates native Blood
+check readiness and the existing approval gate, and records exact report,
+policy epoch, required checks, principal, engine/analyzer identity and
+expiry. Observed drift or revocation prevents prior approvals from silently
+returning. The Control view compares reviewed and current snapshots, retains
+historic approval evidence and distinguishes exact unchanged observations
+from unmatched historical findings. It exports a point-in-time evidence
+receipt for external workflows, never an automatic merge token.
+[Quickstart, control boundary and limits](review/README.md#013-owner-controlled-review-observations).
+
 ## Explain Review (0.12 alpha)
 
 Optional local source review: read exact committed or staged Git changes,

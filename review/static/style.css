@@ -5,3 +5,18 @@
 @media(prefers-reduced-motion:no-preference){.rail,.nav-item,.layer-row,.button{transition:background .14s,border-color .14s,transform .18s}.file-card.enter{animation:enter .14s ease-out}@keyframes enter{from{opacity:.6;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}}
 
 .attention-strip{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid #534039;border-radius:9px;background:#211d1a;margin:-12px 0 22px}.attention-strip>div{flex:1}.attention-strip small{display:block;color:var(--muted);font-size:11px;margin-top:3px}.attention-strip b{font-size:12px}.attention-dot{width:7px;height:7px;background:var(--warn);border-radius:50%;flex-shrink:0}@media(max-width:680px){.attention-strip{padding:10px;gap:8px}.attention-strip small{font-size:10px}.attention-strip .subtle{padding:5px 7px;font-size:11px}}
+
+/* Governance projection: two exact revisions, not a generic status dashboard. */
+.gov-strip{margin:18px 0;border-left:2px solid #df5353}
+.attention-dot.approved{background:#b7cbbf;box-shadow:0 0 0 4px #64776b35}
+.revision-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.revision-card{min-width:0;background:var(--panel,#141417);border:1px solid var(--line,#333337);padding:19px;border-radius:12px}
+.revision-card small{display:block;font-size:11px;letter-spacing:.12em;color:#a5a5ac;margin-bottom:14px}
+.revision-card strong{font:600 22px ui-monospace,monospace;letter-spacing:-.06em}
+.revision-card p{font:12px ui-monospace,monospace;color:#a0a0a8;overflow-wrap:anywhere;margin:9px 0 0}
+.decision-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:15px;align-items:start;padding:16px 20px;border-bottom:1px solid var(--line,#333337)}
+.decision-row:last-child{border-bottom:0}
+.decision-row .finding-copy p{overflow-wrap:anywhere}
+.decision-row .chip{white-space:nowrap}
+.scope{overflow-wrap:anywhere}
+@media(max-width:520px){.revision-grid{grid-template-columns:1fr}.decision-row{padding:13px 12px;gap:8px;grid-template-columns:auto minmax(0,1fr)}.decision-row>.chip{grid-column:2;justify-self:start}.revision-card{padding:15px}.gov-strip{gap:9px}}

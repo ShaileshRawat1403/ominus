@@ -143,3 +143,68 @@ whitespace/advisory shell finding. No fixture code executes. The actual
 OMINUS-publication review and the synthetic test are distinct evidence.
 The browser acceptance suite uses actual generated reports:
 `CHROMIUM=/path/chrome python3 review/test_browser.py actual.html fixture.html`.
+
+## 0.13: owner-controlled review observations
+
+The optional **Control** workspace binds review approval to a reproducible
+local report, live Git refs (or staged index), a configured principal, current
+required-check results, policy epoch, and the local engine/analyzer identity.
+It reuses the existing native Blood governance gate and review-plan rather
+than inventing a competing policy engine. The native executable remains
+0.12; 0.13 is the review/host/UI extension.
+
+```sh
+# Configure an owner-private state directory OUTSIDE the reviewed repo.
+python3 review/governance.py --state ./review-owner init \
+  --repo /absolute/git/repo --base refs/heads/main --head HEAD
+python3 review/governance.py --state ./review-owner capture --out reviewed.json
+python3 review/governance.py --state ./review-owner inspect reviewed.json --out observation.json
+python3 review/render.py reviewed.json explain-control.html --governance observation.json
+
+# The owner reads the review and explicitly copies BOTH digests from
+# observation.json. The CLI re-captures and rechecks before recording.
+python3 review/governance.py --state ./review-owner approve reviewed.json \
+  --request EXACT_REQUEST_DIGEST --policy EXACT_POLICY_DIGEST --ttl 300 --out approved.json
+python3 review/governance.py --state ./review-owner revoke EXACT_REQUEST_DIGEST
+# Revise policy, requiring test evidence. This profile does not run tests,
+# so readiness becomes incomplete; it must not fabricate a passing check.
+python3 review/governance.py --state ./review-owner revise --require-tests
+```
+
+The state directory needs mode 0700 and the database mode 0600. Only the
+trusted local owner runs this CLI; it is not a remotely authenticated
+approval API. Never grant an untrusted agent access to the state, gate
+inputs or clock. Built-in static capture only, no optional layout or REA
+coverage accepted by this narrow approval path; those remain useful
+read-only inspection tools. All required statuses are computed from live
+Git objects by the trusted host. Rehashing a forged or incomplete report
+does not make it approvable. Capture, diff-check and syntax are mandatory;
+tests may be required, but remain explicitly unknown.
+
+Observed ref/index, policy, source/tool or check drift invalidates the prior
+approval, including an observed move away and back to the same snapshot.
+A new explicit approval at a new policy epoch/revision is required. The
+receipt is **point-in-time review evidence only**; no signature, atomic
+merge, shell execution, or permission to release is supplied. Unobserved
+changes between checks cannot be detected. The private SQLite database
+records observations, approvals and revocations; same-UID privileged
+processes and owner-controlled inputs are trusted. It is not a tamper-proof
+ledger. Do not export private state or report source to a public service.
+Flowright, DAX or another consumer remains the workflow authority and must
+perform its own trust/authorization/freshness checks.
+
+The Control projection shows the reviewed/current revisions, independent
+check readiness, native gate, policy revision, expiry and prior invalidated
+approval when applicable. Exact unchanged source observations can carry
+over as historical evidence; a disappeared finding is not automatically
+resolved. The offline viewer never presents a live approval or calls Git.
+
+```sh
+python3 review/test_governance.py
+python3 review/governance_demo.py /tmp/new-review-demo
+```
+
+The demo uses a **disposable synthetic Git repository** and an explicitly
+test-only owner approval. It records an approved observation, then commits
+a different stock limit and records a stale observation. No real repository
+is altered.
