@@ -1,5 +1,18 @@
 # OMINUS  /  O−
 
+## Work Details (0.14 alpha)
+
+A separate optional session workspace correlates real mediated operation
+events with a configured Git repository at explicit owner checkpoints.
+Read the activity trajectory, agent/application principal and operation
+ledger, native request/approval/receipt inspector, branch and revision
+history, and exact Explain layers at each checkpoint. It replays recorded
+Blood decisions and review plans and inspects retained native journals,
+without rerunning external effects. Compact portable evidence receipts
+remain distinct from private full exports. Git and runtime observations
+are not causal attribution or release authority.
+[Work Details quickstart and trust boundary](workdetails/README.md).
+
 ## Review control (0.13 alpha)
 
 Owner-local, snapshot-bound approval on top of Explain. The trusted host
