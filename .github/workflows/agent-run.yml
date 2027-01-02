@@ -1,0 +1,92 @@
+# First real agent run. It starts only when a branch named agent-run/... is
+# pushed, and it needs nothing on main. Logs and records are public.
+name: Agent run
+on:
+  push:
+    branches: ["agent-run/**"]
+permissions:
+  contents: read
+concurrency:
+  group: agent-run
+defaults:
+  run:
+    shell: bash
+jobs:
+  prepare:
+    name: Build, test and rehearse without AI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install Blood 0.0.28 and Clang 19
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/c3b7430d145ebedb7248e0b92a86780d14c8c211/tools/install/install.sh -o "$RUNNER_TEMP/install.sh"
+          echo "29e42b571c5a519500dd65a94a285d20ade25f9a953f78c935f139309b526251  $RUNNER_TEMP/install.sh" | sha256sum -c
+          sh "$RUNNER_TEMP/install.sh" --version 0.0.28
+          sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends clang-19 lld-19
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
+      - name: Build the engine and run its native tests
+        run: mkdir -p bin && cd src && blood check && blood test --engine native && blood build -o ../bin/ominus
+      - name: Test the job rules
+        run: |
+          python3 sdk/host_bridge/test_protocol.py
+          python3 sdk/governance/test_gateway.py
+          python3 sdk/governance/test_policy_matrix.py
+          python3 sdk/project/test_verdict_matrix.py
+          python3 sdk/project/test_job.py
+      - name: Separate the accounts and probe the boundary
+        run: |
+          sudo OMINUS_DISPOSABLE=yes sh sdk/project/runs/machine.sh
+          sudo python3 -B sdk/project/runs/boundary.py
+      - name: Rehearse both runs with the scripted stand-in
+        run: |
+          sudo sh sdk/project/runs/run.sh a standin "$RUNNER_TEMP/record/standin-a" | tee -a "$GITHUB_STEP_SUMMARY"
+          sudo sh sdk/project/runs/run.sh b standin "$RUNNER_TEMP/record/standin-b" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rehearsal
+          path: ${{ runner.temp }}/record
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine
+          path: bin/ominus
+  haiku:
+    name: Haiku run ${{ matrix.run }}
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        run: [a, b]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: engine
+          path: bin
+      - name: Install Claude Code 2.1.358
+        run: npm install --global @anthropic-ai/claude-code@2.1.358
+      - name: Separate the accounts and probe the boundary
+        run: |
+          chmod +x bin/ominus
+          sudo OMINUS_DISPOSABLE=yes sh sdk/project/runs/machine.sh
+          sudo python3 -B sdk/project/runs/boundary.py
+      - name: Let Haiku work through O minus only
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] || { echo "Add the repository secret CLAUDE_CODE_OAUTH_TOKEN first."; exit 1; }
+          sudo --preserve-env=CLAUDE_CODE_OAUTH_TOKEN env "PATH=$PATH" sh sdk/project/runs/run.sh ${{ matrix.run }} claude "$RUNNER_TEMP/record" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: haiku-run-${{ matrix.run }}
+          path: ${{ runner.temp }}/record
