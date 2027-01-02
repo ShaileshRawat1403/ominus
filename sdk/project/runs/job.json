@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "job": "fix-discount-at-100",
+  "principal": "agent",
+  "max_steps": 15,
+  "reads": ["cart.py", "pricing.py", "tests/test_shop.py"],
+  "writes": ["cart.py"],
+  "expect_tests": 5,
+  "check_seconds": 10
+}

@@ -1,5 +1,14 @@
 # OMINUS  /  O−
 
+## Project jobs (unreleased alpha)
+
+One approved coding job for one agent: read a file, write a file, run the
+tests. Blood ends the whole job at the first step outside the owner's approval,
+after the approved number of actions, or when the approved tests pass on the
+files that exist. The agent's own "done" is kept as a claim and decides nothing.
+Rehearsed with a scripted stand-in; no AI agent has run through it yet.
+[Rules, quickstart and limits](sdk/project/README.md).
+
 ## OMINUS Console (0.16 alpha)
 
 The unified, session-first inspection workspace: real recorded activity,

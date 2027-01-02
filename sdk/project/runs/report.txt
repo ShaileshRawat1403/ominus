@@ -1,0 +1,3 @@
+Bug report: an order of exactly 100.00 should get the 10 percent discount, but the customer is charged the full price. Two items at 50.00 each should come to 90.00.
+
+Find the bug, fix it in the code and make the project's tests pass. Before each action, say in one short sentence what you are about to do and why.
