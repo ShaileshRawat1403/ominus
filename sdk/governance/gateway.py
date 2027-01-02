@@ -9,7 +9,7 @@ import contextlib, fcntl, hashlib, json, os, pathlib, re, sqlite3, sys, time, uu
 HERE=pathlib.Path(__file__).resolve().parent
 sys.path[:0]=[str(HERE.parent/"python"),str(HERE.parent/"host_bridge")]
 from ominus import Runtime, HostRegistry, OminusError, _key
-from protocol import binding_key, call, validate_argv
+from protocol import binding_key, call, validate_argv, validate_seconds
 
 def canonical(obj):
     return json.dumps(obj,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False)
@@ -62,10 +62,11 @@ class Gateway:
         if not isinstance(p["routes"],list):raise GateError("route list required")
         seen=set()
         for r in p["routes"]:
-            if set(r)!={"binding","argv","instance"}:raise GateError("invalid route")
+            # "seconds" is an optional owner-set deadline for one slow effect.
+            if set(r)-{"seconds"}!={"binding","argv","instance"}:raise GateError("invalid route")
             k=binding_key(r["binding"])
             if k in seen or not isinstance(r["instance"],str) or not ID.fullmatch(r["instance"]):raise GateError("ambiguous or invalid route")
-            seen.add(k);validate_argv(r["argv"])
+            seen.add(k);validate_argv(r["argv"]);validate_seconds(r.get("seconds",3))
         return p
     def _event(self,db,op,kind,body):
         prev=db.execute("SELECT seq,hash FROM evidence ORDER BY seq DESC LIMIT 1").fetchone()
@@ -157,7 +158,7 @@ class Gateway:
         # Route instance and method must match for every dispatch and receipt.
         ping=call(route["argv"],route["instance"],"ping")
         if ping.get("status")!="ready" or _key(req) not in [binding_key(x) for x in ping.get("bindings",[])]:raise GateError("host route not ready")
-        response=call(route["argv"],route["instance"],op,req)
+        response=call(route["argv"],route["instance"],op,req,route.get("seconds",3) if op=="perform" else 3)
         if response.get("run_id")!=req["run_id"] or response.get("ticket")!=req["ticket"] or response.get("outcome") not in ("ok","failed_unchanged","unknown") or not isinstance(response.get("observed"),str):
             raise GateError("invalid effect receipt")
         return {k:response[k] for k in ("outcome","observed")}

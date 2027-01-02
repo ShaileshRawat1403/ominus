@@ -11,7 +11,13 @@ TOOLS=[
     definition("ominus_execute","Request execution of an existing operation. Blood controls admission; owner approval may be required. Never retries uncertain effects.",{"operation":S},False,True),
     definition("ominus_status","Read state of your own operation.",{"operation":S},True),
 ]
-def serve(g,principal,inp=sys.stdin.buffer,out=sys.stdout):
+INSTRUCTIONS="Only registered mediated effects. Request approval from the gateway owner outside MCP."
+def dispatch(g,principal,name,a):
+    if name=="ominus_propose" and set(a)=={"key","service","verb","arguments"}:return g.propose(principal,**a)
+    if name=="ominus_execute" and set(a)=={"operation"}:return g.execute(principal,a["operation"])
+    if name=="ominus_status" and set(a)=={"operation"}:return g.status(principal,a["operation"])
+    raise GateError("unknown tool or invalid arguments")
+def serve(g,principal,inp=sys.stdin.buffer,out=sys.stdout,tools=TOOLS,dispatch=dispatch,instructions=INSTRUCTIONS):
     initialized=False
     while True:
         line=inp.readline(MAX+1)
@@ -27,19 +33,16 @@ def serve(g,principal,inp=sys.stdin.buffer,out=sys.stdout):
             if method=="initialize":
                 version=p.get("protocolVersion")
                 if version not in ("2025-11-25","2025-06-18","2025-03-26"):version="2025-11-25"
-                result=dict(protocolVersion=version,serverInfo=INFO,capabilities={"tools":{"listChanged":False}},instructions="Only registered mediated effects. Request approval from the gateway owner outside MCP.")
+                result=dict(protocolVersion=version,serverInfo=INFO,capabilities={"tools":{"listChanged":False}},instructions=instructions)
                 initialized=True
             elif not initialized:raise GateError("initialize first")
             elif method=="ping":result={}
-            elif method=="tools/list":result={"tools":TOOLS}
+            elif method=="tools/list":result={"tools":tools}
             elif method=="tools/call":
                 name=p.get("name");a=p.get("arguments",{})
                 try:
                     if not isinstance(a,dict):raise GateError("invalid arguments")
-                    if name=="ominus_propose" and set(a)=={"key","service","verb","arguments"}:v=g.propose(principal,**a)
-                    elif name=="ominus_execute" and set(a)=={"operation"}:v=g.execute(principal,a["operation"])
-                    elif name=="ominus_status" and set(a)=={"operation"}:v=g.status(principal,a["operation"])
-                    else:raise GateError("unknown tool or invalid arguments")
+                    v=dispatch(g,principal,name,a)
                     result={"content":[{"type":"text","text":json.dumps(v)}],"structuredContent":v,"isError":False}
                 except GateError as e:result={"content":[{"type":"text","text":str(e)}],"isError":True}
                 except Exception:result={"content":[{"type":"text","text":"Gateway failed closed; check operation status before continuing."}],"isError":True}

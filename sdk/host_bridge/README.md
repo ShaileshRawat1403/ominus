@@ -86,7 +86,8 @@ cryptographic attestation, authenticated remote transport, or unbounded workflow
 proof. Register only code you have independently authorized. A malicious
 same-user process able to change registry, launch metadata or application state
 can lie about receipts. The adapter subprocess is bounded to one response and
-a 3-second exchange, but arbitrary trusted descendant processes are not
+a 3-second exchange (a gateway route may set its own
+`seconds`, 1 to 120, for `perform`), but arbitrary trusted descendant processes are not
 contained. Studio serializes recovery. Current transport uses portable local
 stdio rather than Unix sockets (not available in the development VM).
 A developer can use Python, Node, a native binary, or any executable capable

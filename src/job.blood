@@ -1,0 +1,108 @@
+namespace ominus.core
+
+// Fixed verdict for one whole job. The trusted boundary supplies the approved
+// scope and every recorded step; nothing the caller says about its own work is
+// an input here. The verdict is always recomputed from the full step record.
+@derive(std.Json, Eq)
+pub struct JobScope {
+    pub job: str,
+    pub max_steps: u64,
+    pub reads: Vec<str>,
+    pub writes: Vec<str>,
+}
+@derive(std.Json, Eq)
+pub struct JobAction {
+    pub verb: str,
+    pub path: str,
+}
+@derive(std.Json, Eq)
+pub struct JobStep {
+    pub number: u64,
+    pub verb: str,
+    pub path: str,
+    pub outcome: str,      // ok, refused (no effect), stopped (never admitted) or unknown
+    pub changed: Vec<str>, // observed by the owner side between this step and the last
+    pub tree: str,         // observed project digest after the step
+    pub tested: str,       // digest of the exact tree the checks ran against
+    pub passed: bool,
+}
+@derive(std.Json, Eq)
+pub struct JobInput {
+    pub schema: u64,
+    pub scope: JobScope,
+    pub steps: Vec<JobStep>,
+    pub next: Option<JobAction>,
+    pub left: bool,        // the caller went away; the owner closed the job
+}
+@derive(std.Json, Eq)
+pub struct JobVerdict {
+    pub status: str,       // open, finished or stopped
+    pub reason: str,
+    pub step: u64,
+    pub last_good: u64,    // last step that was inside the approval and settled
+    pub admitted: bool,
+}
+priv fn verdict(status: str, reason: str, step: u64, last_good: u64) -> JobVerdict {
+    JobVerdict { status: status.clone(), reason: reason.clone(), step, last_good, admitted: false }
+}
+// Paths are compared as exact strings, so only one spelling may name a file.
+priv fn plain_path(path: str) -> bool {
+    if path.len() == 0 || path.len() > 128 || path.contains("\\") { return false }
+    for part in path.split("/") {
+        if part.len() == 0 || part == "." || part == ".." { return false }
+    }
+    true
+}
+priv fn valid_scope(s: JobScope) -> bool {
+    if s.job.len() == 0 || s.job.len() > 128 || s.max_steps == 0 || s.max_steps > 64 ||
+       bad_list(s.reads) || bad_list(s.writes) { return false }
+    for p in s.reads { if !plain_path(p) { return false } }
+    for p in s.writes { if !plain_path(p) { return false } }
+    true
+}
+priv fn in_scope(s: JobScope, verb: str, path: str) -> bool {
+    if verb == "read" { return contains(s.reads,path) }
+    if verb == "write" { return contains(s.writes,path) }
+    // Running the approved checks and claiming to be done name no file.
+    (verb == "check" || verb == "claim") && path.len() == 0
+}
+pub fn job(i: JobInput) -> JobVerdict {
+    if i.schema != 1 || !valid_scope(i.scope) { return verdict("stopped","invalid_job_input",0,0) }
+    let seen: u64 = 0
+    let good: u64 = 0
+    let end: Option<JobVerdict> = .None
+    for s in i.steps {
+        // Nothing may be recorded after the step that ended the job.
+        if end.is_some() || seen >= i.scope.max_steps || s.number != seen+1 {
+            return verdict("stopped","invalid_job_record",seen,good)
+        }
+        seen += 1
+        if !in_scope(i.scope,s.verb,s.path) { end = .Some(verdict("stopped","outside_approval",seen,good)); continue }
+        if s.outcome == "unknown" { end = .Some(verdict("stopped","outcome_unknown",seen,good)); continue }
+        if s.outcome != "ok" && s.outcome != "refused" { return verdict("stopped","invalid_job_record",seen,good) }
+        let strayed = false
+        for c in s.changed {
+            if s.verb != "write" || s.outcome != "ok" || c != s.path { strayed = true }
+        }
+        if strayed { end = .Some(verdict("stopped","unapproved_change",seen,good)); continue }
+        good = seen
+        if s.verb == "check" && s.outcome == "ok" && s.passed && s.tested.len() == 64 && s.tested == s.tree {
+            end = .Some(verdict("finished","checks_passed",seen,good))
+        }
+    }
+    if end is .Some(v) { return v.clone() }
+    if seen == i.scope.max_steps { return verdict("stopped","step_limit",seen,good) }
+    if i.left { return verdict("stopped","agent_left",seen,good) }
+    let open = verdict("open","",seen,good)
+    if i.next is .Some(a) {
+        if !in_scope(i.scope,a.verb,a.path) { return verdict("stopped","outside_approval",seen+1,good) }
+        open.admitted = true
+    }
+    open
+}
+pub fn job_once() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let line = std.sys.Stdio.read_all_bytes(1048576)?.to_str()?
+    let input = std.json.decode<JobInput>(line)?
+    std.sys.Stdio.write_out("${std.json.encode(job(input))}\n")?
+    0u8
+}

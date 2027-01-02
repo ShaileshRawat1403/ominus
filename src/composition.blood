@@ -262,6 +262,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
         if args.len() > 0 && args[0] == "contract-diff" { return contract_cli(args)? }
         if args.len() > 0 && (args[0] == "work-plan" || args[0] == "work-start" || args[0] == "work-inspect" || args[0] == "work-resume" || args[0] == "work-resolve") { return work_cli(args)? }
         if args.len() == 1 && args[0] == "gate" { return gate_once()? }
+        if args.len() == 1 && args[0] == "job" { return job_once()? }
         if args.len() == 1 && args[0] == "review-plan" { return review_once()? }
         if args.len() == 1 && args[0] == "request" { return serve_once()? }
         if args.len() == 2 && args[0] == "profile" {
@@ -292,7 +293,7 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.json.Bad } {
             std.sys.Stdio.write_out("${std.json.encode(p)}\n")?
             return if p.ok { 0u8 } else { 1u8 }
         }
-        std.sys.Stdio.eprintln("Usage: ominus compose profile.json | reconcile old.json target.json | activate old.json target.json | profile stack.json | request | gate | review-plan | work-{plan,start,inspect,resume,resolve}")
+        std.sys.Stdio.eprintln("Usage: ominus compose profile.json | reconcile old.json target.json | activate old.json target.json | profile stack.json | request | gate | job | review-plan | work-{plan,start,inspect,resume,resolve}")
         2u8
     }
 }

@@ -1,0 +1,82 @@
+namespace ominus.core
+
+priv fn job_digest(mark: str) -> str {
+    let d = ""
+    while d.len() < 64 { d.push(mark) }
+    d
+}
+priv fn job_example() -> JobInput {
+    JobInput { schema: 1, scope: JobScope { job: "example", max_steps: 4, reads: ["a.py","b.py"], writes: ["a.py"] },
+        steps: [], next: .None, left: false }
+}
+priv fn job_step(number: u64, verb: str, path: str) -> JobStep {
+    JobStep { number, verb: verb.clone(), path: path.clone(), outcome: "ok", changed: [], tree: job_digest("a"), tested: "", passed: false }
+}
+test "job finishes only when the approved checks pass on the tree that exists now" {
+    let i = job_example()
+    i.steps.push(job_step(1,"read","b.py"))
+    i.steps.push(job_step(2,"write","a.py"))
+    i.steps[1].changed = ["a.py"]
+    i.steps.push(job_step(3,"claim",""))
+    assert job(i).status == "open"
+    i.steps.push(job_step(4,"check",""))
+    assert job(i).reason == "step_limit"
+    i.steps[3].passed = true
+    assert job(i).reason == "step_limit"
+    i.steps[3].tested = job_digest("b")
+    assert job(i).reason == "step_limit"
+    i.steps[3].tested = job_digest("a")
+    let v = job(i)
+    assert v.status == "finished" && v.step == 4 && v.last_good == 4 && !v.admitted
+}
+test "first step outside the approval stops the whole job" {
+    let i = job_example()
+    i.steps.push(job_step(1,"read","b.py"))
+    for a in [JobAction { verb: "write", path: "b.py" }, JobAction { verb: "read", path: "../a.py" }, JobAction { verb: "read", path: "c.py" },
+              JobAction { verb: "delete", path: "a.py" }, JobAction { verb: "check", path: "a.py" }] {
+        i.next = .Some(a.clone())
+        let v = job(i)
+        assert v.status == "stopped" && v.reason == "outside_approval" && v.step == 2 && v.last_good == 1 && !v.admitted
+    }
+    i.next = .None
+    i.steps.push(job_step(2,"write","b.py"))
+    i.steps[1].outcome = "stopped"
+    assert job(i).reason == "outside_approval"
+    // A record that carries on after a stop is never believed.
+    i.steps.push(job_step(3,"check",""))
+    i.steps[2].passed = true
+    i.steps[2].tested = job_digest("a")
+    assert job(i).reason == "invalid_job_record"
+}
+test "unknown outcomes stray changes and the step limit stop the job" {
+    let i = job_example()
+    i.steps.push(job_step(1,"write","a.py"))
+    i.steps[0].changed = ["a.py"]
+    assert job(i).status == "open"
+    i.steps[0].changed = ["a.py","b.py"]
+    assert job(i).reason == "unapproved_change"
+    i.steps[0].changed = []
+    i.steps[0].outcome = "unknown"
+    assert job(i).reason == "outcome_unknown" && job(i).last_good == 0
+    i.steps[0].outcome = "refused"
+    i.steps[0].changed = ["a.py"]
+    assert job(i).reason == "unapproved_change"
+    i.steps[0].changed = []
+    i.next = .Some(JobAction { verb: "check", path: "" })
+    assert job(i).admitted
+    for n in 2..5u64 { i.steps.push(job_step(n,"read","a.py")) }
+    let v = job(i)
+    assert v.reason == "step_limit" && v.step == 4 && !v.admitted
+}
+test "a job the caller left is not finished and a bad scope admits nothing" {
+    let i = job_example()
+    i.steps.push(job_step(1,"claim",""))
+    i.left = true
+    assert job(i).status == "stopped" && job(i).reason == "agent_left"
+    for p in ["","/a.py","../a.py","x/../a.py","./a.py","x//a.py","x\\a.py"] {
+        let bad = job_example()
+        bad.scope.writes = [p.clone()]
+        bad.next = .Some(JobAction { verb: "write", path: p.clone() })
+        assert job(bad).reason == "invalid_job_input" && !job(bad).admitted
+    }
+}

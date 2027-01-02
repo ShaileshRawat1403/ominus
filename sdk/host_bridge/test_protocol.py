@@ -24,4 +24,10 @@ for a in ["python3 -c x", ["python3","-c","x"],[sys.executable,"\0"]]:
     try:validate_argv(a)
     except ValueError:pass
     else:raise AssertionError("accepted invalid argv")
+slow=adapter("time.sleep(3.3);print("+repr(json.dumps(good))+")")
+assert call(slow,instance,"ping",seconds=6)==good
+for bad in (0,-1,121,2.5,True,"5",None):
+    try:call(slow,instance,"ping",seconds=bad)
+    except ValueError:pass
+    else:raise AssertionError("accepted an unbounded deadline")
 print("Host transport PASS: explicit argv, one bounded JSON response, wrong identity, malformed, oversized, multiple frames, exit and deadline refusal.")

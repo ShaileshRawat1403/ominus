@@ -6,6 +6,7 @@ argv; no shell or workflow-controlled program, flags, paths or environment.
 import json,os,pathlib,selectors,subprocess,time
 VERSION="ominus-host-v1"
 LIMIT=65536
+MAX_SECONDS=120
 KEYS=("provider","revision","service","verb","effect","contract_id")
 def binding_key(obj):
     if not isinstance(obj,dict):raise ValueError("binding must be an object")
@@ -26,10 +27,13 @@ def parse(data):
 def validate_argv(argv):
     if not isinstance(argv,list) or not 1<=len(argv)<=16 or any(not isinstance(a,str) or not a or len(a)>4096 or "\0" in a for a in argv) or not pathlib.Path(argv[0]).is_absolute():raise ValueError("fixed absolute adapter argv required")
     return tuple(argv)
-def call(argv,instance,op,req=None):
+def validate_seconds(seconds):
+    if type(seconds) is not int or not 1<=seconds<=MAX_SECONDS:raise ValueError("bounded host deadline required")
+    return seconds
+def call(argv,instance,op,req=None,seconds=3):
     msg=dict(version=VERSION,instance=instance,op=op)
     if req is not None:msg["request"]=req
-    payload=encode(msg);deadline=time.monotonic()+3
+    payload=encode(msg);deadline=time.monotonic()+validate_seconds(seconds)
     p=subprocess.Popen(validate_argv(argv),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,shell=False)
     output=bytearray();offset=0
     try:
